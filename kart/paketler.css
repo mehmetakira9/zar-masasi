@@ -1,0 +1,81 @@
+/* Kart Atölyesi — kampanya paketleri */
+.section-label{align-items:center;gap:6px}
+.section-label .label-text{color:var(--muted);flex:1;white-space:nowrap}
+.mini-add{white-space:nowrap;border:1px solid var(--line);background:none;color:var(--accent);border-radius:6px;font-size:10px;padding:3px 7px;letter-spacing:0}
+.pack-sigil{color:var(--pack,var(--accent));font-size:18px;width:22px;text-align:center;flex:none;text-shadow:0 0 14px color-mix(in srgb,var(--pack,var(--accent)) 45%,transparent)}
+.pack-sigil.big{font-size:30px;width:44px;height:44px;display:grid;place-items:center;border-radius:11px;border:1px solid color-mix(in srgb,var(--pack,var(--accent)) 45%,transparent);background:color-mix(in srgb,var(--pack,var(--accent)) 12%,transparent)}
+
+/* Kenar çubuğu rafları */
+#deckList.grouped{overflow-x:hidden}
+.side-shelf-name>span:last-child,.side-shelf-decks .deck-link>span:last-child{min-width:0;overflow:hidden}
+.side-shelf{margin-bottom:8px;border-left:2px solid color-mix(in srgb,var(--pack,var(--muted)) 60%,transparent);padding-left:4px}
+.side-shelf-head{display:flex;align-items:center;gap:2px}
+.shelf-caret{background:none;border:0;color:var(--muted);font-size:12px;width:22px;height:30px;padding:0;flex:none}
+.side-shelf-name{flex:1;min-width:0;display:flex;align-items:center;gap:7px;background:none;border:1px solid transparent;border-radius:8px;color:var(--text);text-align:left;padding:7px 6px}
+.side-shelf-name.active{background:color-mix(in srgb,var(--pack,var(--accent)) 14%,transparent);border-color:color-mix(in srgb,var(--pack,var(--accent)) 45%,transparent)}
+.side-shelf-name>span:last-child{min-width:0}
+.side-shelf-name .deck-link-name{max-width:140px}
+.side-shelf-decks{padding-left:14px;margin-top:4px}
+.side-shelf-decks .deck-link{padding:9px 8px;margin-bottom:5px}
+.side-shelf-decks .deck-link-name{max-width:125px}
+.side-shelf-decks .deck-symbol{font-size:16px;color:var(--pack,var(--accent))}
+.side-empty{font-size:10px;color:var(--muted);margin:4px 8px 8px}
+
+/* Ana sayfa: paket sekmeleri ve raflar */
+.pack-heading{flex-wrap:wrap}
+.pack-heading #newPackBtn{margin-left:auto}
+.pack-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px;margin-bottom:12px;scrollbar-width:thin}
+.pack-tab{flex:none;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;color:var(--text);padding:8px 13px;font-size:12px;max-width:260px}
+.pack-tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pack-tab b{font-size:10px;color:var(--muted);font-weight:600;background:var(--panel2);border-radius:9px;padding:2px 7px}
+.pack-tab.active{border-color:var(--pack,var(--accent));background:color-mix(in srgb,var(--pack,var(--accent)) 16%,var(--panel));box-shadow:0 0 0 1px var(--pack,var(--accent)) inset}
+.shelves{display:grid;gap:22px}
+.shelf{border:1px solid var(--line);border-top:3px solid var(--pack,var(--line));border-radius:15px;background:linear-gradient(180deg,color-mix(in srgb,var(--pack,var(--panel)) 7%,var(--panel)),var(--panel2));padding:0 0 4px;overflow:hidden}
+.shelf.loose{border-top-style:dashed}
+.shelf-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background-size:cover;background-position:center;flex-wrap:wrap}
+.shelf.single .shelf-head{padding:22px 20px;min-height:110px}
+.shelf-title{display:flex;align-items:center;gap:12px;flex:1;min-width:0;background:none;border:0;color:var(--text);text-align:left;padding:0}
+.shelf-title .shelf-caret{margin-left:auto;width:auto;font-size:14px}
+.shelf-text{min-width:0;display:block}
+.shelf-text h2,.shelf-text h3{margin:0;font-size:18px;overflow-wrap:anywhere}
+.shelf.single .shelf-text h2{font-size:26px;letter-spacing:-.4px}
+.shelf-text small{display:block;color:var(--muted);font-size:11px;margin-top:5px}
+.shelf-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.shelf-desc{margin:-4px 18px 12px;font-size:12px;color:var(--muted);line-height:1.7;white-space:pre-wrap}
+.shelf .deck-grid{padding:4px 16px 16px}
+.shelf.closed{padding-bottom:0}
+.shelf-empty{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 16px 16px;padding:16px;border:1px dashed var(--line);border-radius:11px;color:var(--muted);font-size:12px}
+.tile-buttons{display:flex;gap:6px;align-items:center}
+.deck-tile-cover .deck-tile-sigil{color:var(--pack,#e5c88f)}
+body[data-theme=fantasy] .shelf-text h2,body[data-theme=fantasy] .shelf-text h3,body[data-theme=fantasy] .pack-preview strong{font-family:'Cinzel','Outfit',serif}
+
+/* Deste ekranındaki paket etiketi */
+.pack-link{background:none;border:0;padding:0;cursor:default;text-align:left;font-family:inherit}
+.pack-link.on{cursor:pointer;color:var(--pack,var(--accent));border:1px solid color-mix(in srgb,var(--pack,var(--accent)) 45%,transparent);border-radius:999px;padding:5px 10px}
+.pack-link:disabled{opacity:1}
+
+/* Paket penceresi */
+.pack-preview{display:flex;align-items:center;gap:14px;padding:14px;border:1px solid var(--line);border-left:4px solid var(--pack,var(--accent));border-radius:12px;background:var(--panel2);background-size:cover;background-position:center;margin-top:-8px}
+.pack-preview strong{font-size:18px;overflow-wrap:anywhere}
+.pack-danger{margin-top:20px}
+.pack-danger .file-row{margin-top:8px}
+
+@media(max-width:750px){
+  .sidebar .section-label{display:flex;grid-column:1/-1;margin:4px 0 0}
+  #deckList.grouped{flex-direction:column;max-height:46vh;overflow:auto;gap:4px}
+  .side-shelf{margin-bottom:4px}
+  .side-shelf-decks{display:flex;gap:7px;overflow-x:auto;padding:0 0 6px 10px}
+  .side-shelf-decks .deck-link{min-width:150px;width:165px;margin:0}
+  .side-shelf-name .deck-link-name{max-width:none}
+  .shelf-head{padding:12px}
+  .shelf.single .shelf-head{padding:16px 14px}
+  .shelf.single .shelf-text h2{font-size:21px}
+  .shelf-actions{width:100%}
+  .shelf.single .shelf-actions button{flex:1 1 auto}
+  .shelf:not(.single) .shelf-actions{width:auto;margin-left:auto}
+  .shelf .deck-grid{padding:4px 12px 12px;grid-template-columns:1fr}
+  .shelf .deck-tile-cover{height:120px}
+  .shelf .deck-tile-cover .deck-tile-sigil{font-size:58px}
+  .pack-heading #newPackBtn{margin-left:0}
+  .deck-hero .deck-actions{justify-content:flex-start}
+}
