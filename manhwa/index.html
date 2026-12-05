@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0b12">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Okuduğun manhwa, manga, webtoon ve izlediğin anime/dizileri bölüm bölüm takip et.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>Manhwa ve Anime Takipçisi</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a href="#/" class="brand" aria-label="Ana sayfa"><img src="icons/icon-192.png" alt=""><span>Manhwa Takipçisi</span></a>
+  <nav class="nav" id="nav" aria-label="Bölümler">
+    <a href="#/" data-nav="home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5C6.5 4.5 9 4.5 12 6c3-1.5 5.5-1.5 8-.5V19c-2.5-1-5-1-8 .5-3-1.5-5.5-1.5-8-.5Z"/><path d="M12 6v13.5"/></svg><span>Kitaplık</span></a>
+    <a href="#/takvim" data-nav="cal">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6"/></svg><span>Takvim</span></a>
+    <a href="#/istatistik" data-nav="stats">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/></svg><span>İstatistik</span></a>
+    <a href="#/yedek" data-nav="backup">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4 16v3.5h16V16"/></svg><span>Yedek</span></a>
+  </nav>
+  <a href="#/ekle" class="btn acc add-top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Seri ekle</a>
+</header>
+<main id="view" tabindex="-1"></main>
+<a href="#/ekle" class="fab" aria-label="Seri ekle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+
+<dialog id="dlg"><form method="dialog" class="dlg" id="dlgForm" autocomplete="off"></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" role="tooltip"></div>
+<input type="file" id="fileCover" accept="image/*" hidden>
+<input type="file" id="fileJson" accept=".json,application/json,text/plain" hidden>
+
+<script src="app.js"></script>
+</body>
+</html>
