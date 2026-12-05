@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#07141b">
+<meta name="description" content="Beş element blokları, Qi ve Yıldırım Sınavı ile kültivasyon bulmacası">
+<title>Kültivasyon Blokları</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+
+<!-- ============ ANA MENÜ ============ -->
+<section id="scr-menu" class="screen active">
+  <div class="menu-box">
+    <canvas id="logo" width="220" height="220" aria-hidden="true"></canvas>
+    <h1>Kültivasyon Blokları</h1>
+    <p class="sub">Satır temizle · Qi topla · Elementleri uyumla · Yıldırım Sınavı'ndan sağ çık</p>
+    <div class="modes">
+      <button class="mode" data-mode="klasik"><b>Klasik</b><span>Sonsuz kültivasyon yolu</span><em id="best-klasik"></em></button>
+      <button class="mode" data-mode="zaman"><b>Zaman Yarışı</b><span>3 dakikada en yüksek skor</span><em id="best-zaman"></em></button>
+      <button class="mode" data-mode="gunluk"><b>Günlük Meydan Okuma</b><span id="daily-info">Bugünün tohumu</span><em id="best-gunluk"></em></button>
+    </div>
+    <div class="menu-row">
+      <button class="btn ghost" data-go="scores">🏆 Skorlar</button>
+      <button class="btn ghost" data-go="stats">📜 İstatistik</button>
+      <button class="btn ghost" data-go="help">❔ Nasıl Oynanır</button>
+      <button class="btn ghost" data-go="settings">⚙ Ayarlar</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ OYUN ============ -->
+<section id="scr-game" class="screen">
+  <header class="hud" id="hud">
+    <button id="btn-pause" class="icon-btn" title="Duraklat (P)" aria-label="Duraklat">II</button>
+    <div class="realm-box">
+      <div class="realm-line"><span id="realm-name">Qi Arıtma</span><span id="realm-num" class="pill-tag">1. Âlem</span></div>
+      <div class="qi-bar" id="qi-bar"><div id="qi-fill"></div><span id="qi-text">0 / 80 Qi</span></div>
+    </div>
+    <div class="score-box"><div id="score">0</div><div id="sub-stat">Satır 0</div></div>
+  </header>
+  <div class="play" id="play">
+    <aside class="side side-l" id="side-l">
+      <div class="panel"><h4>Tut</h4><canvas id="cv-hold"></canvas></div>
+      <div class="panel cycle-panel"><h4>Döngü</h4><canvas id="cv-cycle"></canvas></div>
+      <div class="panel mini-stats" id="mini-stats"></div>
+    </aside>
+    <div class="board-wrap" id="board-wrap">
+      <canvas id="cv-board"></canvas>
+      <div id="trib-bar" class="trib-bar" hidden>
+        <div class="trib-top"><span>⚡ Yıldırım Sınavı</span><span id="trib-hearts"></span></div>
+        <div class="trib-prog"><div id="trib-fill"></div></div>
+      </div>
+      <div id="slow-tag" class="slow-tag" hidden>⧗ Zaman Mührü <b id="slow-sec">10</b></div>
+      <div id="fx-layer" class="fx-layer"></div>
+    </div>
+    <aside class="side side-r" id="side-r">
+      <div class="panel"><h4>Sıradaki</h4><canvas id="cv-next"></canvas></div>
+    </aside>
+  </div>
+  <div class="pad" id="pad">
+    <button data-act="hold" class="pb sm">Tut</button>
+    <button data-act="ccw" class="pb" aria-label="Sola döndür">⟲</button>
+    <button data-act="hard" class="pb hard" aria-label="Bırak">⤓</button>
+    <button data-act="cw" class="pb" aria-label="Sağa döndür">⟳</button>
+    <button data-act="left" class="pb big" aria-label="Sola">◀</button>
+    <button data-act="soft" class="pb big" aria-label="Aşağı">▼</button>
+    <button data-act="right" class="pb big" aria-label="Sağa">▶</button>
+  </div>
+
+  <!-- duraklatma -->
+  <div class="modal" id="m-pause" hidden>
+    <div class="card">
+      <h2>Meditasyon</h2>
+      <p class="muted">Oyun duraklatıldı</p>
+      <div class="stack">
+        <button class="btn primary" id="p-resume">Devam et</button>
+        <button class="btn" id="p-restart">Yeniden başla</button>
+        <div class="toggles">
+          <button class="btn ghost tog" id="p-music">♪ Müzik</button>
+          <button class="btn ghost tog" id="p-sfx">🔊 Ses</button>
+        </div>
+        <button class="btn ghost" id="p-menu">Ana menü</button>
+      </div>
+    </div>
+  </div>
+  <!-- oyun sonu -->
+  <div class="modal" id="m-over" hidden>
+    <div class="card">
+      <h2 id="o-title">Kültivasyon Sona Erdi</h2>
+      <p class="muted" id="o-sub"></p>
+      <div class="big-score" id="o-score">0</div>
+      <div id="o-record" class="record" hidden>Yeni rekor!</div>
+      <div class="o-grid" id="o-grid"></div>
+      <div class="stack row">
+        <button class="btn primary" id="o-again">Tekrar</button>
+        <button class="btn" id="o-menu">Ana menü</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SKORLAR ============ -->
+<section id="scr-scores" class="screen page">
+  <div class="page-box">
+    <div class="page-head"><button class="btn ghost back">← Geri</button><h2>Skor Tablosu</h2></div>
+    <div class="tabs" id="score-tabs">
+      <button data-m="klasik" class="on">Klasik</button><button data-m="zaman">Zaman Yarışı</button><button data-m="gunluk">Günlük</button>
+    </div>
+    <div id="score-list"></div>
+  </div>
+</section>
+
+<!-- ============ İSTATİSTİK ============ -->
+<section id="scr-stats" class="screen page">
+  <div class="page-box">
+    <div class="page-head"><button class="btn ghost back">← Geri</button><h2>İstatistikler</h2></div>
+    <div id="stats-list" class="stats-grid"></div>
+  </div>
+</section>
+
+<!-- ============ NASIL OYNANIR ============ -->
+<section id="scr-help" class="screen page">
+  <div class="page-box help">
+    <div class="page-head"><button class="btn ghost back">← Geri</button><h2>Nasıl Oynanır</h2></div>
+    <h3>Temel</h3>
+    <p>Düşen dörtlü taşları yerleştir. Bir satırı baştan sona doldurunca satır silinir ve <b>Qi</b> kazanırsın. Taşlar tavana ulaşırsa kültivasyon biter.</p>
+    <h3>Qi ve Âlemler</h3>
+    <p>Qi çubuğu dolunca <b>Yıldırım Sınavı</b> başlar. Sağ çıkarsan bir üst âleme geçersin: Qi Arıtma → Temel Kurma → Altın Çekirdek → Yeni Doğan Ruh → Ruh Dönüşümü → Boşluk Arıtma → Bütünleşme → Büyük Yükseliş → Sıkıntı Aşımı → Ölümsüz Yükseliş. Her âlemde taşlar hızlanır, renkler ve müzik değişir.</p>
+    <h3>Yıldırım Sınavı</h3>
+    <p>Sınav süresince sütunlar önce <b>parlar</b>, kısa süre sonra oraya yıldırım düşer. Düşen taşın o sütundaysa yıldırım taşı anında yere çakar ve <b>1 Ruh</b> kaybedersin (3 Ruh'un var). Yığına düşen yıldırım en üstteki bloğu çatlatır; çatlak blok ikinci darbede kırılır. Süre bitene kadar Ruh'un kalırsa atılım başarılı! Ruh'ların biterse Qi'nin bir kısmı kaybolur ve alttan bir <b>kül satırı</b> yükselir. Sınav sırasında Qi mühürlüdür.</p>
+    <h3>Beş Element</h3>
+    <div class="el-row" id="help-els"></div>
+    <p><b>Uyum:</b> Silinen satırda aynı elementten 6+ blok varsa bonus Qi ve skor (6: ×1,4 · 8: ×1,8 · 10 = <b>Saf satır</b> ×2,5).</p>
+    <p><b>Üretim Döngüsü:</b> Ağaç → Ateş → Toprak → Metal → Su → Ağaç. Bir satırda 5+ blokla baskın olan element o satırın elementidir. Arka arkaya silinen satırların baskın elementleri bu sırayı izlerse <b>Döngü zinciri</b> büyür ve her adım artan bonus verir. Soldaki çark son elementi ve beklenen sıradakini gösterir.</p>
+    <h3>Haplar</h3>
+    <ul class="pills-help" id="help-pills"></ul>
+    <p class="muted">Haplar nadiren bir taşın üzerinde gelir; taş yerleşince etkisini gösterir. Tutulan taşta hap korunur.</p>
+    <h3>Kontroller</h3>
+    <table class="keys">
+      <tr><td>← → / A D</td><td>Sola / sağa</td></tr>
+      <tr><td>↓ / S</td><td>Bas = 1 satır indir · basılı tut = hızlı indir</td></tr>
+      <tr><td>↑ / W / X</td><td>Sağa döndür</td></tr>
+      <tr><td>Z / Q</td><td>Sola döndür</td></tr>
+      <tr><td>Boşluk</td><td>Hızla dibe bırak</td></tr>
+      <tr><td>C / Shift</td><td>Tut (sakla)</td></tr>
+      <tr><td>P / Esc</td><td>Duraklat</td></tr>
+      <tr><td>M</td><td>Müzik aç/kapa</td></tr>
+    </table>
+    <p><b>Telefonda:</b> Tahtaya dokun = döndür · sağa/sola kaydır = taşı · aşağı kaydır = indir (hızlı aşağı fırlat = dibe bırak) · yukarı fırlat = tut. Alttaki düğmeler de aynı işi yapar.</p>
+    <h3>Modlar</h3>
+    <p><b>Klasik:</b> sonsuz. <b>Zaman Yarışı:</b> 3 dakika. <b>Günlük Meydan Okuma:</b> o günün tohumuyla herkes aynı taş ve hap sırasını alır; günün en iyi skorunu kovala.</p>
+  </div>
+</section>
+
+<!-- ============ AYARLAR ============ -->
+<section id="scr-settings" class="screen page">
+  <div class="page-box">
+    <div class="page-head"><button class="btn ghost back">← Geri</button><h2>Ayarlar</h2></div>
+    <div class="set-list">
+      <label class="set"><span>Arka plan müziği</span><input type="checkbox" id="s-music"></label>
+      <label class="set"><span>Ses efektleri</span><input type="checkbox" id="s-sfx"></label>
+      <label class="set"><span>Ses düzeyi</span><input type="range" id="s-vol" min="0" max="100"></label>
+      <label class="set"><span>Hayalet (iniş gölgesi)</span><input type="checkbox" id="s-ghost"></label>
+      <label class="set"><span>Titreşim (telefon)</span><input type="checkbox" id="s-vib"></label>
+      <label class="set"><span>Ekran düğmeleri</span>
+        <select id="s-pad"><option value="auto">Otomatik</option><option value="on">Her zaman</option><option value="off">Gizle</option></select></label>
+      <label class="set"><span>Ekran sarsıntısı</span><input type="checkbox" id="s-shake"></label>
+    </div>
+    <div class="danger">
+      <button class="btn ghost" id="s-reset">Skorları ve istatistikleri sıfırla</button>
+    </div>
+    <p class="muted small">Kayıtlar yalnızca bu cihazda/tarayıcıda tutulur.</p>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="core.js"></script>
+<script src="audio.js"></script>
+<script src="render.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
