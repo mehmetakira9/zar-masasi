@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12161c">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Oyunların için günlük notlar, ekran görüntüleri, build kayıtları, hedefler ve oynama süresi.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>Oyun Kayıt Defteri</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a href="#/" class="brand" aria-label="Ana sayfa"><img src="icons/icon-192.png" alt=""><span>Oyun Kayıt Defteri</span></a>
+  <div class="top-actions">
+    <button id="btnAdd" class="btn accent" type="button"><span aria-hidden="true">＋</span> <span class="hide-xs">Oyun ekle</span><span class="show-xs">Oyun</span></button>
+    <button id="btnMenu" class="btn ghost icon" type="button" aria-label="Yedek ve içe aktarma" title="Yedek ve içe aktarma">⋯</button>
+  </div>
+</header>
+<main id="view" tabindex="-1"></main>
+
+<!-- Oyun ekle / düzenle -->
+<dialog id="gameDialog">
+  <form id="gameForm" method="dialog" class="dlg">
+    <h2 id="gameDialogTitle">Oyun ekle</h2>
+    <div class="cover-pick">
+      <div id="coverPreview" class="cover-preview"><span>Kapak yok</span></div>
+      <div class="cover-btns">
+        <button type="button" class="btn" id="coverChoose">Kapak seç</button>
+        <button type="button" class="btn ghost" id="coverRemove">Kaldır</button>
+      </div>
+    </div>
+    <label>Oyunun adı<input name="name" required maxlength="100" autocomplete="off"></label>
+    <div class="row2">
+      <label>Platform<input name="platform" maxlength="50" placeholder="PC · Steam" autocomplete="off"></label>
+      <label>Tür<input name="genre" maxlength="50" placeholder="RPG" autocomplete="off"></label>
+    </div>
+    <label>Durum<select name="status"></select></label>
+    <label>Etiketler <small>(virgülle ayır)</small><input name="tags" maxlength="400" placeholder="Favori, Arkadaşlarla, Uzun soluklu" autocomplete="off" list="tagList"></label>
+    <label>Kısa açıklama<textarea name="about" rows="2" maxlength="2000"></textarea></label>
+    <div class="dialog-actions">
+      <button type="button" class="btn danger ghost" id="gameDelete" hidden>Oyunu sil</button>
+      <span class="grow"></span>
+      <button type="button" class="btn ghost" data-close>Vazgeç</button>
+      <button type="submit" class="btn accent">Kaydet</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="tagList"></datalist>
+
+<!-- Build / karakter -->
+<dialog id="buildDialog">
+  <form id="buildForm" method="dialog" class="dlg">
+    <h2 id="buildDialogTitle">Build / karakter</h2>
+    <label>Ad<input name="name" maxlength="80" placeholder="Ana karakter, PvP buildi…" autocomplete="off"></label>
+    <div class="row2">
+      <label>Sınıf / rol<input name="cls" maxlength="80" placeholder="Büyücü" autocomplete="off"></label>
+      <label>Seviye<input name="level" maxlength="20" inputmode="numeric" placeholder="42" autocomplete="off"></label>
+    </div>
+    <label>Ekipman<textarea name="gear" rows="3" maxlength="5000" placeholder="Silah, zırh, aksesuarlar…"></textarea></label>
+    <label>Yetenek notları<textarea name="skills" rows="3" maxlength="5000" placeholder="Hangi yetenekler, hangi sırayla…"></textarea></label>
+    <div class="fields-head"><b>Serbest alanlar</b><button type="button" class="btn small" id="fieldAdd">＋ Alan ekle</button></div>
+    <div id="fieldRows" class="field-rows"></div>
+    <div class="dialog-actions">
+      <span class="grow"></span>
+      <button type="button" class="btn ghost" data-close>Vazgeç</button>
+      <button type="submit" class="btn accent">Kaydet</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Yedek menüsü -->
+<dialog id="menuDialog">
+  <div class="dlg">
+    <h2>Yedek ve içe aktarma</h2>
+    <div class="menu-list">
+      <button class="menu-item" id="mBno" type="button"><span class="mi-ico">🎮</span><span><b>Bugün Ne Oynasam'dan oyunları getir</b><small>O uygulamadan aldığın JSON yedeğini seç. Oyunlar kapaklarıyla eklenir, varsa güncellenir.</small></span></button>
+      <button class="menu-item" id="mExport" type="button"><span class="mi-ico">💾</span><span><b>Yedek al</b><small>Notlar, ekran görüntüleri, build'ler, hedefler ve süreler tek dosyada.</small></span></button>
+      <button class="menu-item" id="mShare" type="button" hidden><span class="mi-ico">📤</span><span><b>Yedeği paylaş</b><small>Telefonda paylaş menüsü açılır (Drive, WhatsApp, e-posta…).</small></span></button>
+      <button class="menu-item" id="mImport" type="button"><span class="mi-ico">📂</span><span><b>Yedek yükle</b><small>Daha önce aldığın yedeği geri yükle.</small></span></button>
+    </div>
+    <p id="storageInfo" class="hint"></p>
+    <div class="dialog-actions"><span class="grow"></span><button type="button" class="btn ghost" data-close>Kapat</button></div>
+  </div>
+</dialog>
+
+<!-- Yedek yükleme seçimi -->
+<dialog id="restoreDialog">
+  <div class="dlg">
+    <h2>Yedeği nasıl yükleyeyim?</h2>
+    <p id="restoreInfo" class="hint"></p>
+    <div class="menu-list">
+      <button class="menu-item" id="rMerge" type="button"><span class="mi-ico">➕</span><span><b>Birleştir</b><small>Mevcut kayıtların kalır, yedektekiler eklenir (aynı kayıtlar güncellenir).</small></span></button>
+      <button class="menu-item danger" id="rReplace" type="button"><span class="mi-ico">♻️</span><span><b>Tamamen değiştir</b><small>Şu anki her şey silinir, yerine yedek gelir.</small></span></button>
+    </div>
+    <div class="dialog-actions"><span class="grow"></span><button type="button" class="btn ghost" data-close>Vazgeç</button></div>
+  </div>
+</dialog>
+
+<!-- Onay -->
+<dialog id="confirmDialog">
+  <div class="dlg small-dlg">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText" class="hint"></p>
+    <div class="dialog-actions"><span class="grow"></span><button type="button" class="btn ghost" id="confirmNo">Vazgeç</button><button type="button" class="btn danger" id="confirmYes">Sil</button></div>
+  </div>
+</dialog>
+
+<!-- Büyük görüntü -->
+<dialog id="lightbox" class="lightbox">
+  <div class="lb-top">
+    <span id="lbCount" class="lb-count"></span>
+    <span class="grow"></span>
+    <button type="button" class="btn ghost small" id="lbCover" title="Bu görüntüyü oyunun kapağı yap">Kapak yap</button>
+    <button type="button" class="btn ghost small" id="lbSave" title="Görüntüyü indir">İndir</button>
+    <button type="button" class="btn ghost small danger" id="lbDelete">Sil</button>
+    <button type="button" class="btn ghost icon" id="lbClose" aria-label="Kapat">✕</button>
+  </div>
+  <div class="lb-stage" id="lbStage">
+    <button type="button" class="lb-nav prev" id="lbPrev" aria-label="Önceki">‹</button>
+    <img id="lbImg" alt="">
+    <button type="button" class="lb-nav next" id="lbNext" aria-label="Sonraki">›</button>
+  </div>
+  <div class="lb-bottom">
+    <input id="lbCaption" maxlength="300" placeholder="Açıklama yaz (isteğe bağlı)…" autocomplete="off">
+    <span id="lbDate" class="lb-date"></span>
+  </div>
+</dialog>
+
+<input id="coverFile" type="file" accept="image/*" hidden>
+<input id="shotFile" type="file" accept="image/*" multiple hidden>
+<input id="importFile" type="file" accept="application/json,.json,text/plain,.txt" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+<script>if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</body>
+</html>

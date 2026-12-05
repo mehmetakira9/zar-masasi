@@ -1,0 +1,16 @@
+{
+  "name": "Oyun Kayıt Defteri",
+  "short_name": "Oyun Defteri",
+  "description": "Oyunların için günlük notlar, ekran görüntüleri, build kayıtları, hedefler ve oynama süresi.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101419",
+  "theme_color": "#12161c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
