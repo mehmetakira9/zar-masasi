@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d100f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kültivasyon">
+<title>Kültivasyon Takipçisi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Outfit:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<div class="mountains" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brandmark" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18.5" fill="none" stroke="var(--gold)" stroke-width="1.6"/><circle cx="20" cy="20" r="14" fill="#0d100f"/><path d="M20 6a14 14 0 0 1 0 28a7 7 0 0 1 0-14a7 7 0 0 0 0-14z" fill="var(--jade)"/><circle cx="20" cy="13" r="2.2" fill="var(--jade)"/><circle cx="20" cy="27" r="2.2" fill="#0d100f"/></svg></div>
+    <div class="brand-text">
+      <h1>Kültivasyon Takipçisi</h1>
+      <p>Tarikatının defteri · 修</p>
+    </div>
+  </div>
+  <div class="sect-switch">
+    <label class="sr" for="sectSelect">Tarikat kaydı</label>
+    <select id="sectSelect" title="Tarikat kaydı seç"></select>
+    <button class="btn icon" id="sectMenuBtn" title="Kayıt işlemleri" aria-label="Kayıt işlemleri">⋯</button>
+  </div>
+  <div class="day-chip" title="Oyun günü">
+    <button class="btn icon ghost" data-act="day" data-n="-1" aria-label="Bir gün geri">−</button>
+    <div class="day-val"><small>GÜN</small><b id="dayVal">1</b></div>
+    <button class="btn icon ghost" data-act="day" data-n="1" aria-label="Bir gün ileri">＋</button>
+  </div>
+  <div class="top-actions">
+    <span id="saveStatus" class="status" role="status">Başlatılıyor…</span>
+    <button class="btn ghost" id="backupBtn" title="JSON yedek al">↗ <span class="lbl">Yedekle</span></button>
+    <button class="btn ghost" id="importBtn" title="JSON yedek yükle">↙ <span class="lbl">Yükle</span></button>
+    <button class="btn icon" id="termsBtn" title="Terimler ve ayarlar" aria-label="Terimler ve ayarlar">⚙</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs" aria-label="Bölümler">
+  <button class="tab active" data-tab="muritler"><span class="ti">弟</span><span>Müritler</span></button>
+  <button class="tab" data-tab="atilim"><span class="ti">破</span><span>Atılım</span></button>
+  <button class="tab" data-tab="tarikat"><span class="ti">宗</span><span>Tarikat</span></button>
+  <button class="tab" data-tab="gunluk"><span class="ti">志</span><span>Günlük</span></button>
+</nav>
+
+<main class="main">
+  <!-- MÜRİTLER -->
+  <section class="pane active" id="pane-muritler">
+    <div class="pane-head">
+      <div>
+        <h2>Müritler</h2>
+        <p class="sub" id="discSummary">Henüz mürit yok.</p>
+      </div>
+      <button class="btn primary" id="addDiscBtn">＋ Mürit Al</button>
+    </div>
+    <div class="filters">
+      <input id="discSearch" type="search" placeholder="Ad, rol, not ara…" aria-label="Mürit ara">
+      <select id="discType" aria-label="Gelişimci tipi"><option value="">Tüm tipler</option><option value="qi">Qi Gelişimcisi</option><option value="beden">Beden Gelişimcisi</option></select>
+      <select id="discStatus" aria-label="Durum"><option value="aktif">Tarikatta</option><option value="">Hepsi</option><option value="vefat">Vefat edenler</option><option value="ayrildi">Ayrılanlar</option></select>
+      <select id="discSort" aria-label="Sıralama"><option value="realm">Evreye göre</option><option value="name">Ada göre</option><option value="qi">Azami Qi'ye göre</option><option value="new">Yeni eklenen</option></select>
+    </div>
+    <div id="discGrid" class="card-grid"></div>
+  </section>
+
+  <!-- ATILIM -->
+  <section class="pane" id="pane-atilim">
+    <div class="pane-head">
+      <div>
+        <h2>Atılım Planları</h2>
+        <p class="sub">Hedef evre, gereken iksir ve malzemeler, hazırlık durumu.</p>
+      </div>
+      <button class="btn primary" id="addPlanBtn">＋ Yeni plan</button>
+    </div>
+    <div class="filters">
+      <select id="planFilter" aria-label="Plan filtresi"><option value="acik">Hazırlananlar</option><option value="">Hepsi</option><option value="basarili">Başarılı</option><option value="basarisiz">Başarısız</option></select>
+    </div>
+    <div id="planList" class="plan-list"></div>
+  </section>
+
+  <!-- TARİKAT -->
+  <section class="pane" id="pane-tarikat">
+    <div class="pane-head">
+      <div>
+        <h2 id="sectTitle">Tarikat</h2>
+        <p class="sub">Gün sayacı, kaynaklar, yapılacaklar ve diğer tarikatlarla Yakınlık.</p>
+      </div>
+    </div>
+    <div class="sect-grid">
+      <div class="panel day-panel">
+        <h3>Oyun günü</h3>
+        <div class="big-day"><b id="bigDay">1</b><small>. gün</small></div>
+        <div class="row wrap center">
+          <button class="btn" data-act="day" data-n="-1">−1</button>
+          <button class="btn" data-act="day" data-n="1">＋1</button>
+          <button class="btn" data-act="day" data-n="10">＋10</button>
+          <button class="btn ghost" id="setDayBtn">Günü yaz…</button>
+        </div>
+        <div class="stats" id="sectStats"></div>
+      </div>
+      <div class="panel">
+        <div class="title-row"><h3>Kaynaklar</h3><small>elle girilir</small></div>
+        <div id="resList" class="res-list"></div>
+        <form class="add-row" id="resForm"><input id="resName" maxlength="40" placeholder="Kaynak adı (örn. Ruh Taşı)" aria-label="Kaynak adı"><input id="resAmt" type="number" inputmode="numeric" placeholder="Miktar" aria-label="Miktar"><button class="btn primary">＋</button></form>
+      </div>
+      <div class="panel">
+        <div class="title-row"><h3>Yapılacaklar</h3><small id="todoCount"></small></div>
+        <div id="todoList" class="check-list"></div>
+        <form class="add-row" id="todoForm"><input id="todoText" maxlength="160" placeholder="Örn. Simya odasını genişlet" aria-label="Yeni yapılacak"><button class="btn primary">＋</button></form>
+        <button class="btn ghost small" id="clearDoneBtn">Bitenleri temizle</button>
+      </div>
+      <div class="panel wide">
+        <div class="title-row"><h3>Diğer tarikatlar · Yakınlık</h3><small>−100 … 100</small></div>
+        <div id="relList" class="rel-list"></div>
+        <form class="add-row" id="relForm"><input id="relName" maxlength="50" placeholder="Tarikat adı" aria-label="Tarikat adı"><input id="relVal" type="number" min="-100" max="100" placeholder="Yakınlık" aria-label="Yakınlık"><button class="btn primary">＋</button></form>
+      </div>
+      <div class="panel wide">
+        <h3>Tarikat notları</h3>
+        <textarea id="sectNotes" rows="4" placeholder="Strateji, dizilim planı, Kanun notları…"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- GÜNLÜK -->
+  <section class="pane" id="pane-gunluk">
+    <div class="pane-head">
+      <div>
+        <h2>Tarikat Günlüğü</h2>
+        <p class="sub">Atılımlar, ölümler, yeni müritler ve diğer olaylar.</p>
+      </div>
+    </div>
+    <form class="panel journal-form" id="jForm">
+      <div class="jf-row">
+        <label class="mini"><span>Gün</span><input id="jDay" type="number" min="0" inputmode="numeric"></label>
+        <label class="mini"><span>Tür</span><select id="jType"></select></label>
+        <label class="mini grow"><span>İlgili mürit</span><select id="jDisc"></select></label>
+      </div>
+      <textarea id="jText" rows="2" maxlength="1000" placeholder="Ne oldu?"></textarea>
+      <button class="btn primary">✎ Günlüğe yaz</button>
+    </form>
+    <div class="filters">
+      <select id="jFilter" aria-label="Olay türü filtresi"></select>
+      <input id="jSearch" type="search" placeholder="Günlükte ara…" aria-label="Günlükte ara">
+    </div>
+    <div id="jList" class="timeline"></div>
+  </section>
+</main>
+
+<!-- Mürit düzenleme -->
+<dialog id="discDialog" class="wide-dialog">
+  <form method="dialog" id="discForm">
+    <div class="dlg-head"><div class="modal-label" id="discDlgLabel">MÜRİT AL</div><button type="button" class="btn icon ghost" data-close aria-label="Kapat">✕</button></div>
+    <div class="form-grid">
+      <label class="f span2"><span>Ad</span><input id="dName" maxlength="40" required placeholder="Örn. Li Qingyun"></label>
+      <label class="f"><span>Cinsiyet</span><select id="dGender"><option value="e">Erkek</option><option value="k">Kadın</option></select></label>
+      <label class="f"><span>Durum</span><select id="dStatus"><option value="aktif">Tarikatta</option><option value="vefat">Vefat etti</option><option value="ayrildi">Ayrıldı</option></select></label>
+      <label class="f"><span>Gelişimci tipi</span><select id="dType"><option value="qi">Qi Gelişimcisi</option><option value="beden">Beden Gelişimcisi</option></select></label>
+      <label class="f"><span>Element</span><select id="dElement"></select></label>
+      <label class="f"><span>Evre</span><select id="dRealm"></select></label>
+      <label class="f"><span>Alt aşama</span><select id="dSub"></select></label>
+      <label class="f"><span>Azami Qi</span><input id="dQi" type="number" min="0" inputmode="numeric" placeholder="0"></label>
+      <label class="f"><span>Kök / kalite notu</span><input id="dRoot" maxlength="60" placeholder="Örn. Ateş + Toprak, yüksek kalite"></label>
+      <label class="f"><span>Görev / rol</span><input id="dRole" maxlength="60" placeholder="Simya, Artefakt İşleme, Muhafız…"></label>
+      <label class="f"><span>Ruh hâli</span><select id="dMood"></select></label>
+      <label class="f span2"><span>Ruh hâli notu</span><input id="dMoodNote" maxlength="120" placeholder="Örn. ustasıyla tartıştı, Aydınlanma arıyor"></label>
+      <label class="f span2"><span>Yetenek notları (BÜN, ZEK, KAR, ŞNS…)</span><textarea id="dTalent" rows="2" maxlength="600"></textarea></label>
+      <label class="f span2"><span>Hedefler</span><textarea id="dGoals" rows="2" maxlength="600" placeholder="Örn. 30. güne kadar Temel Eğitim"></textarea></label>
+      <label class="f"><span>Katıldığı gün</span><input id="dJoin" type="number" min="0" inputmode="numeric"></label>
+      <label class="check-row f"><input id="dJournal" type="checkbox" checked> <span>Günlüğe de yaz</span></label>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn ghost danger hidden" id="dDelete">Sil</button>
+      <button type="button" class="btn ghost hidden" id="dPlan">破 Atılım planı</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" data-close>Vazgeç</button>
+      <button class="btn primary" id="dSave" value="save">✓ Kaydet</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Plan oluştur -->
+<dialog id="planDialog">
+  <form method="dialog" id="planForm">
+    <div class="dlg-head"><div class="modal-label">YENİ ATILIM PLANI</div><button type="button" class="btn icon ghost" data-close aria-label="Kapat">✕</button></div>
+    <label class="f"><span>Mürit</span><select id="pDisc" required></select></label>
+    <label class="f"><span>Hedef evre</span><select id="pTarget"></select></label>
+    <label class="f"><span>Gerekenler (her satıra bir tane)</span><textarea id="pItems" rows="5" placeholder="Temel İksiri ×2&#10;Ruh Taşı ×300&#10;Huzurlu ruh hâli&#10;Kapalı oda"></textarea></label>
+    <label class="f"><span>Not</span><input id="pNote" maxlength="200" placeholder="Örn. Göksel Sınav öncesi dizilim kur"></label>
+    <div class="actions"><button type="button" class="btn ghost" data-close>Vazgeç</button><button class="btn primary" value="save">✓ Planı oluştur</button></div>
+  </form>
+</dialog>
+
+<!-- Terimler -->
+<dialog id="termsDialog" class="wide-dialog">
+  <form method="dialog" id="termsForm">
+    <div class="dlg-head"><div class="modal-label">TERİMLER VE LİSTELER</div><button type="button" class="btn icon ghost" data-close aria-label="Kapat">✕</button></div>
+    <p class="hint">Varsayılanlar oyunun Türkçe dil dosyalarından alındı. Her satıra bir tane yaz; sıra = düşükten yükseğe. Rozet renkleri sıraya göre verilir. Değiştirmek mevcut kayıtları bozmaz.</p>
+    <div class="form-grid">
+      <label class="f"><span>Qi evreleri</span><textarea id="tQi" rows="8"></textarea></label>
+      <label class="f"><span>Beden evreleri</span><textarea id="tBody" rows="8"></textarea></label>
+      <label class="f"><span>Alt aşamalar</span><textarea id="tSub" rows="5"></textarea></label>
+      <label class="f"><span>Elementler</span><textarea id="tEl" rows="5"></textarea></label>
+      <label class="f"><span>Ruh hâlleri</span><textarea id="tMood" rows="5"></textarea></label>
+      <label class="f"><span>Günlük olay türleri</span><textarea id="tEvents" rows="5"></textarea></label>
+    </div>
+    <div class="actions"><button type="button" class="btn ghost" id="tReset">Varsayılanlara dön</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Vazgeç</button><button class="btn primary" value="save">✓ Kaydet</button></div>
+  </form>
+</dialog>
+
+<!-- Kayıt menüsü -->
+<dialog id="sectDialog">
+  <div class="dlg-head"><div class="modal-label">TARİKAT KAYITLARI</div><button class="btn icon ghost" data-close aria-label="Kapat">✕</button></div>
+  <p class="hint">Her oyun kaydı (ya da farklı tarikat) için ayrı defter tutabilirsin.</p>
+  <div class="stack">
+    <button class="btn primary" id="newSectBtn">＋ Yeni tarikat kaydı</button>
+    <button class="btn" id="renameSectBtn">✎ Bu kaydın adını değiştir</button>
+    <button class="btn" id="dupSectBtn">⧉ Bu kaydı çoğalt</button>
+    <button class="btn danger" id="delSectBtn">Bu kaydı sil</button>
+  </div>
+</dialog>
+
+<!-- Genel sor / onay -->
+<dialog id="askDialog">
+  <form method="dialog">
+    <h2 class="confirm-title" id="askTitle"></h2>
+    <p id="askText"></p>
+    <input id="askInput" class="hidden" maxlength="60">
+    <div class="actions"><button type="button" class="btn ghost" data-close id="askCancel">Vazgeç</button><button class="btn primary" value="ok" id="askOk">Tamam</button></div>
+  </form>
+</dialog>
+
+<input id="importFile" type="file" accept="application/json,.json" hidden>
+<div id="toast" class="toast" role="status"></div>
+<script src="src/app.js"></script>
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

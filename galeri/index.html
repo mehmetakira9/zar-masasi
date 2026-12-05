@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Oyun ekran görüntülerini albümlere ayır, etiketle, duvar kağıdı koleksiyonu yap.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>Ekran Galerisi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/></symbol>
+    <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-album" viewBox="0 0 24 24"><rect x="6" y="6" width="15" height="14" rx="2"/><path d="M3 16V5a2 2 0 0 1 2-2h11"/><path d="m8 17 4-4 3 3 2-2 3 3"/></symbol>
+    <symbol id="i-wall" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/><path d="m5.5 14 4-4 3 3 2.5-2.5 3.5 3.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/></symbol>
+    <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <a href="#/" class="brand" aria-label="Ana sayfa"><img src="icons/icon-192.png" alt=""><span>Ekran Galerisi</span></a>
+  <nav class="nav" id="nav" aria-label="Bölümler">
+    <a href="#/" data-nav="grid"><svg class="ic"><use href="#i-grid"/></svg><span>Galeri</span></a>
+    <a href="#/zaman" data-nav="time"><svg class="ic"><use href="#i-time"/></svg><span>Zaman</span></a>
+    <a href="#/albumler" data-nav="albums"><svg class="ic"><use href="#i-album"/></svg><span>Albümler</span></a>
+    <a href="#/duvar" data-nav="wall"><svg class="ic"><use href="#i-wall"/></svg><span>Duvar kağıdı</span></a>
+    <a href="#/ayarlar" data-nav="settings"><svg class="ic"><use href="#i-gear"/></svg><span>Ayarlar</span></a>
+  </nav>
+  <button class="btn primary import-btn" id="btnImport" type="button"><svg class="ic"><use href="#i-upload"/></svg><span>İçe aktar</span></button>
+</header>
+
+<main id="view" tabindex="-1"></main>
+
+<div class="selbar" id="selbar" hidden></div>
+
+<div class="viewer" id="viewer" hidden aria-modal="true" role="dialog" aria-label="Görüntüleyici">
+  <div class="v-stage" id="vStage"><img class="v-img" id="vImg" alt="" draggable="false"></div>
+  <div class="v-top">
+    <button class="v-btn" data-v="close" title="Kapat (Esc)"><svg class="ic"><use href="#i-x"/></svg></button>
+    <div class="v-title"><b id="vGame"></b><span id="vMeta"></span></div>
+    <div class="v-actions">
+      <button class="v-btn" data-v="fav" title="Favori (S)"><svg class="ic"><use href="#i-star"/></svg></button>
+      <button class="v-btn" data-v="wall" title="Duvar kağıdı koleksiyonu"><svg class="ic"><use href="#i-wall"/></svg></button>
+      <button class="v-btn hide-xs" data-v="zout" title="Uzaklaştır (−)"><svg class="ic"><use href="#i-zout"/></svg></button>
+      <button class="v-btn hide-xs" data-v="zin" title="Yakınlaştır (+)"><svg class="ic"><use href="#i-zin"/></svg></button>
+      <button class="v-btn" data-v="play" title="Slayt gösterisi (Boşluk)"><svg class="ic"><use href="#i-play"/></svg></button>
+      <button class="v-btn hide-xs" data-v="full" title="Tam ekran (F)"><svg class="ic"><use href="#i-full"/></svg></button>
+      <button class="v-btn" data-v="info" title="Bilgi ve düzenleme (I)"><svg class="ic"><use href="#i-info"/></svg></button>
+    </div>
+  </div>
+  <button class="v-nav prev" data-v="prev" title="Önceki (←)"><svg class="ic"><use href="#i-left"/></svg></button>
+  <button class="v-nav next" data-v="next" title="Sonraki (→)"><svg class="ic"><use href="#i-right"/></svg></button>
+  <div class="v-zoom" id="vZoom"></div>
+  <div class="v-slide" id="vSlide" hidden></div>
+  <aside class="v-info" id="vInfo" hidden></aside>
+</div>
+
+<div class="modal-root" id="modalRoot"></div>
+<div class="drop-overlay" id="dropOverlay" hidden><div><svg class="ic"><use href="#i-upload"/></svg><b>Bırak, içe aktaralım</b><span>PNG · JPG · WebP</span></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<input type="file" id="fileImg" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple hidden>
+<input type="file" id="fileDir" webkitdirectory multiple hidden>
+<input type="file" id="fileJson" accept=".json,application/json" hidden>
+<input type="file" id="fileCover" accept="image/*" hidden>
+
+<script src="core.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

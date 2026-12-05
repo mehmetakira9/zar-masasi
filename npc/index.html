@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#120e0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NPC Üretici">
+<title>NPC ve Dünya Üretici</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Outfit:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body data-tone="klasik">
+<header class="topbar">
+  <div class="brand"><div class="brandmark" id="brandmark" aria-hidden="true"></div>
+    <div><h1>NPC ve Dünya Üretici</h1><p id="tagline">Masana tek tıkla hayat ver.</p></div></div>
+  <div class="top-actions">
+    <label class="tone-pick"><span class="sr">Evren</span><select id="tone" aria-label="Evren / ton"></select></label>
+    <button class="btn" id="dmBtn" type="button" aria-pressed="true" title="DM'e özel bilgileri göster/gizle">👁 <span class="lbl">Sırlar açık</span></button>
+  </div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Bölümler"></nav>
+<main id="view" class="view"></main>
+
+<dialog id="detail" class="dlg"><div class="dlg-in" id="detailIn"></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<input type="file" id="fileIn" accept=".json,application/json,text/plain" hidden>
+
+<script src="src/data.js"></script>
+<script src="src/data2.js"></script>
+<script src="src/gen.js"></script>
+<script src="src/art.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
