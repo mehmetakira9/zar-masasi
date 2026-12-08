@@ -105,6 +105,11 @@
   $('#p-music').addEventListener('click', () => toggleMusic());
   $('#p-sfx').addEventListener('click', () => { DATA.set.sfx = !DATA.set.sfx; AU.setSfx(DATA.set.sfx); save(); syncToggles(); });
   $('#o-again').addEventListener('click', () => startGame(mode));
+  $('#o-copy').addEventListener('click', () => {
+    const txt = $('#o-code').textContent, done = () => { $('#o-copy').textContent = '✓ Kopyalandı — sohbete yapıştır'; toast('Kod kopyalandı'); };
+    const fallback = () => { const r = document.createRange(); r.selectNodeContents($('#o-code')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); try { document.execCommand('copy'); done(); } catch (e) { toast('Kodu seçip elle kopyala'); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback();
+  });
   $('#o-menu').addEventListener('click', toMenu);
   function syncToggles() { $('#p-music').classList.toggle('off', !DATA.set.music); $('#p-sfx').classList.toggle('off', !DATA.set.sfx); }
   function toggleMusic() {
@@ -143,6 +148,17 @@
         ['En uzun döngü', s.st.maxChain >= 2 ? '×' + s.st.maxChain : '—'], ['En uzun seri', s.st.maxCombo > 0 ? '×' + s.st.maxCombo : '—'],
         ['Saf satır', s.st.pure], ['Sınav', s.st.tribOk + ' / ' + (s.st.tribOk + s.st.tribFail)]];
       $('#o-grid').innerHTML = rows.map(([a, b]) => '<div><span>' + a + '</span><b>' + b + '</b></div>').join('');
+      // Zaman Yarışı → Kader Derecesi ve DnD kodu
+      const dnd = $('#o-dnd');
+      if (mode === 'zaman') {
+        const G = C.grade(s.score);
+        const gEl = $('#o-grade'); gEl.textContent = G.k; gEl.style.color = G.renk;
+        $('#o-grade-name').textContent = G.ad; $('#o-grade-name').style.color = G.renk;
+        const chk = C.hashStr(s.score + '|' + G.k + '|' + s.lines + '|' + today()).toString(36).slice(-4).toUpperCase();
+        $('#o-code').textContent = '[BLOKLAR] Zaman Yarışı · Skor ' + fmt(s.score) + ' · Kader Derecesi ' + G.k + ' (' + G.ad + ') · ' + s.lines + ' satır · ' + s.realmName + ' · ' + trDate(today()) + ' · #' + chk;
+        $('#o-copy').textContent = '📋 DnD için kodu kopyala';
+        dnd.hidden = false;
+      } else dnd.hidden = true;
       $('#m-over').hidden = false;
     }, 1100);
   }
@@ -462,10 +478,13 @@
     }
     if (!list.length) html += '<div class="empty">Henüz skor yok. İlk kültivasyonunu yap!</div>';
     else {
-      html += '<table class="sc"><tr><th>#</th><th class="r">Skor</th><th>Âlem</th><th class="r">Satır</th><th class="r">Tarih</th></tr>';
+      const zg = scoreTab === 'zaman';
+      html += '<table class="sc"><tr><th>#</th><th class="r">Skor</th>' + (zg ? '<th>Derece</th>' : '') + '<th>Âlem</th><th class="r">Satır</th><th class="r">Tarih</th></tr>';
       list.forEach((s, i) => {
-        html += '<tr' + (s.day === today() && scoreTab === 'gunluk' ? ' class="me"' : '') + '><td>' + (i + 1) + '</td><td class="r"><b>' + fmt(s.score) + '</b></td><td>' + C.realmName(s.realm) + '</td><td class="r">' + s.lines + '</td><td class="r">' + trDate(s.day) + '</td></tr>';
+        const G = C.grade(s.score);
+        html += '<tr' + (s.day === today() && scoreTab === 'gunluk' ? ' class="me"' : '') + '><td>' + (i + 1) + '</td><td class="r"><b>' + fmt(s.score) + '</b></td>' + (zg ? '<td><b style="color:' + G.renk + '">' + G.k + '</b></td>' : '') + '<td>' + C.realmName(s.realm) + '</td><td class="r">' + s.lines + '</td><td class="r">' + trDate(s.day) + '</td></tr>';
       });
+      if (zg) html += '<p class="muted small">Kader Derecesi: ' + C.GRADES.slice().reverse().map(g => '<b style="color:' + g.renk + '">' + g.k + '</b> ' + (g.min ? fmt(g.min) + '+' : '0+')).join(' · ') + '</p>';
       html += '</table>';
     }
     $('#score-list').innerHTML = html;

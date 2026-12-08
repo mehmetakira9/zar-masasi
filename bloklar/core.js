@@ -25,6 +25,15 @@
     return REALMS[REALMS.length - 1] + ' · ' + (r - REALMS.length + 1) + '. Kat';
   }
   function need(r) { return 80 + 30 * (r - 1); }
+  // Zaman Yarışı → Kader Derecesi (DnD "Bloklar fırsatı" için). Eşikleri buradan ayarla.
+  const GRADES = [
+    { min: 18000, k: 'S', ad: 'Cenneti Kıskandıran Dahi', renk: '#ffe98f' },
+    { min: 12000, k: 'A', ad: 'Göksel Yetenek', renk: '#c99dff' },
+    { min: 8000, k: 'B', ad: 'Parlak Çekirdek', renk: '#6fc6ff' },
+    { min: 4000, k: 'C', ad: 'Sağlam Temel', renk: '#6dffb2' },
+    { min: 0, k: 'D', ad: 'Kırık Damar', renk: '#b8b8c4' }
+  ];
+  function grade(score) { for (const g of GRADES) if (score >= g.min) return g; return GRADES[GRADES.length - 1]; }
   function tribParams(r) {
     return {
       dur: (12 + Math.min(8, r)) * 1000,
@@ -445,7 +454,7 @@
     debugPill(type) { this.queue[0].pill = type; this.queue[0].pillIdx = 0; }
   }
 
-  const API = { W, H, HID, ELEMS, ELEM_AD, NEXT, PILL_AD, PILL_ACK, REALMS, SHAPES, SHAPE_IDS, GRAV, Game, need, realmName, tribParams, hashStr, rng };
+  const API = { W, H, HID, ELEMS, ELEM_AD, NEXT, PILL_AD, PILL_ACK, REALMS, SHAPES, SHAPE_IDS, GRAV, Game, need, realmName, tribParams, GRADES, grade, hashStr, rng };
   root.BlokCore = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

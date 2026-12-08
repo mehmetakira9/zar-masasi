@@ -1,6 +1,6 @@
 // Kültivasyon Blokları — çevrimdışı çalışma (service worker)
 // Uygulamayı güncellediğinde VERSION'ı artır ki telefonlar yeni dosyaları alsın.
-const VERSION = 'bloklar-v2';
+const VERSION = 'bloklar-v3';
 const FILES = ['./', './index.html', './styles.css', './core.js', './audio.js', './render.js', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
