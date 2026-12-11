@@ -1,106 +1,624 @@
+/* Simya Bulmacası — arayüz ve oyun akışı */
 'use strict';
-const C=CardCore,R=CardRenderer,P=CardPDF,$=id=>document.getElementById(id);
-const DEFAULT_PREFS={theme:'fantasy',animation:'deal',sound:'paper',volume:.35,background:''};
-let state={type:'kart-atolyesi-yedek',version:1,packs:[],packView:'all',looseOpen:true,decks:[],history:[],activeId:null,prefs:{...DEFAULT_PREFS}},screen='deck',view='cards',db=null,storageReady=false,saveQueue=Promise.resolve(),deckDraft=null,cardDraft=null,inspectedId=null,inspectSide='front',pendingImport=null,confirmAction=null,toastTimer,audio=null,drawing=false,dealIds=new Set(),uploads=0,previewRevision=0;
-const active=()=>state.decks.find(d=>d.id===state.activeId)||null;
-function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
-function toast(message,error=false){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('error-toast',error);$('toast').classList.remove('hidden');toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),4500);}
-function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open('KartAtolyesi',1);req.onupgradeneeded=()=>req.result.createObjectStore('settings');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Kayıt başka bir pencerede açık.'));});}
-function readDB(){return new Promise((resolve,reject)=>{const tx=db.transaction('settings','readonly'),req=tx.objectStore('settings').get('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
-function prefs(raw={}){const image=raw.background?C.deck({cover:raw.background}).cover:'';return{theme:['fantasy','modern','minimal'].includes(raw.theme)?raw.theme:'fantasy',animation:['deal','spin','fade'].includes(raw.animation)?raw.animation:'deal',sound:['paper','magic','soft','none'].includes(raw.sound)?raw.sound:'paper',volume:Number.isFinite(raw.volume)?Math.max(0,Math.min(1,raw.volume)):.35,background:image};}
-function validHistory(list){if(!Array.isArray(list)||list.length>500)throw Error('Geçmiş kaydı geçersiz.');return list.map(h=>{if(!h||typeof h.id!=='string'||typeof h.deckId!=='string'||typeof h.deckName!=='string'||!Number.isFinite(h.at)||!Array.isArray(h.cards)||h.cards.length<1||h.cards.length>50)throw Error('Geçmiş kaydı geçersiz.');return{id:h.id.slice(0,100),deckId:h.deckId.slice(0,100),deckName:h.deckName.slice(0,80),at:h.at,cards:h.cards.map(c=>{if(!c||typeof c.title!=='string'||typeof c.id!=='string')throw Error('Geçmiş kartı geçersiz.');return{id:c.id.slice(0,100),title:c.title.slice(0,100),rarity:C.RARITIES[c.rarity]?c.rarity:'common'};})};});}
-function validPack(p){if(!p||typeof p.id!=='string'||!p.id||p.id.length>100||typeof p.name!=='string'||!p.name.trim())throw Error('Paket kaydı geçersiz.');return C.pack(p);}
-function validPacks(list){if(list===undefined||list===null)return[];if(!Array.isArray(list)||list.length>50)throw Error('Paket listesi geçersiz.');const seen=new Set();return list.map(validPack).filter(p=>!seen.has(p.id)&&seen.add(p.id));}
-function validDecks(list){if(!Array.isArray(list)||list.length>50)throw Error('Geçerli bir Kart Atölyesi dosyası seç.');const decks=list.map(C.validateDeck);if(new Set(decks.map(d=>d.id)).size!==decks.length||decks.reduce((sum,d)=>sum+d.cards.length,0)>1000)throw Error('Deste kimlikleri veya toplam kart sayısı geçersiz.');return decks;}
-function validate(raw){
- if(raw?.version!==1)throw Error('Bu dosyanın sürümü desteklenmiyor.');
- if(raw.type==='kart-atolyesi-deste'){const d=C.validateDeck(raw.deck);return{kind:'deste',packs:[],decks:[d],history:[],prefs:null};}
- if(raw.type==='kart-atolyesi-paket'){const p=validPack(raw.pack),decks=validDecks(raw.decks);for(const d of decks)d.packId=p.id;return{kind:'paket',packs:[p],decks,history:raw.history?validHistory(raw.history):[],prefs:null};}
- if(raw.type!=='kart-atolyesi-yedek'||!Array.isArray(raw.history))throw Error('Geçerli bir Kart Atölyesi dosyası seç.');
- const decks=validDecks(raw.decks),history=validHistory(raw.history),packs=validPacks(raw.packs),ids=new Set(packs.map(p=>p.id));
- for(const d of decks)if(!ids.has(d.packId))d.packId='';
- return{kind:'yedek',packs,decks,history,prefs:prefs(raw.prefs),packView:raw.packView==='none'||ids.has(raw.packView)?raw.packView:'all',looseOpen:raw.looseOpen!==false,activeId:decks.some(d=>d.id===raw.activeId)?raw.activeId:decks[0]?.id||null};
-}
-function persist(){if(!storageReady){$('saveStatus').textContent='Otomatik kayıt kapalı · Yedek al';return Promise.resolve(false);}const snapshot=structuredClone(state);$('saveStatus').textContent='Kaydediliyor…';saveQueue=saveQueue.catch(()=>{}).then(()=>new Promise((resolve,reject)=>{const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put(snapshot,'state');tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);})).then(()=>{$('saveStatus').textContent='Değişiklikler kaydedildi';return true;}).catch(()=>{$('saveStatus').textContent='Kayıt tamamlanamadı · Yedek al';toast('Otomatik kayıt tamamlanamadı. Yedek al düğmesiyle dosyanı saklayabilirsin.',true);return false;});return saveQueue;}
-function changed(){render();return persist();}
-function ask(title,message,action){$('confirmTitle').textContent=title;$('confirmText').textContent=message;confirmAction=action;$('confirmDialog').showModal();}
-function canAddDeck(){if(state.decks.length>=50){toast('En fazla 50 deste saklanabilir. Eski bir desteyi dışa aktarıp kaldırabilirsin.',true);return false;}return true;}
-function canAddCards(amount=1){if(state.decks.reduce((sum,d)=>sum+d.cards.length,0)+amount>1000){toast('Atölyede en fazla 1000 kart saklanabilir.',true);return false;}return true;}
-function goDeck(id){if(drawing)return;state.activeId=id;screen='deck';view='cards';resetFilters();changed();}
-function resetFilters(){$('cardSearch').value='';$('rarityFilter').value='all';$('categoryFilter').value='all';$('cardSort').value='added';$('favoriteFilter').checked=false;}
-function showView(next){view=next;for(const button of document.querySelectorAll('[data-view]'))button.classList.toggle('active',button.dataset.view===view);for(const name of ['cards','table','history'])$(name+'View').classList.toggle('hidden',view!==name);if(next==='table')renderTable();if(next==='history')renderHistory();}
-function applyAtmosphere(){document.body.dataset.theme=state.prefs.theme;document.body.dataset.animation=state.prefs.animation;const bg=state.prefs.background;$('tableStage').style.backgroundImage=bg?`linear-gradient(#0c102344,#0c102355),url("${bg}")`:'';}
-function render(){applyAtmosphere();renderSidebar();renderHome();const d=active();$('homeView').classList.toggle('hidden',screen!=='home'&&!!d);$('deckView').classList.toggle('hidden',screen==='home'||!d);renderPackBits(d);if(!d)return;renderDeck();showView(view);}
-// renderSidebar, renderHome ve paket işlemleri paketler.js içinde.
-function renderDeck(){const d=active();$('deckTitle').textContent=d.name;$('deckDescription').textContent=d.description||'Bu desteye kendi hikâyeni ekle.';$('totalCards').textContent=d.cards.length;$('remainingCards').textContent=C.pool(d).length;$('remainingHint').textContent=d.prefs.noRepeat?'çekime hazır':'tekrar açık';$('handCount').textContent=d.session.hand.length;$('usedCount').textContent=d.session.used.length;$('noRepeatInput').checked=d.prefs.noRepeat;$('weightedInput').checked=d.prefs.weighted;$('drawBtn').disabled=drawing||!C.pool(d).length;$('shuffleBtn').disabled=drawing||!d.cards.length;
- const selected=$('categoryFilter').value,cats=[...new Set(d.cards.map(c=>c.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr'));$('categoryFilter').replaceChildren();const all=el('option','Tüm kategoriler');all.value='all';$('categoryFilter').append(all);for(const cat of cats){const option=el('option',cat);option.value='cat:'+cat;$('categoryFilter').append(option);}$('categoryFilter').value=selected==='all'||cats.includes(selected.slice(4))?selected:'all';renderGallery();renderHistory();
-}
-function filteredCards(){const d=active();if(!d)return[];const search=$('cardSearch').value.trim().toLocaleLowerCase('tr'),rarity=$('rarityFilter').value,category=$('categoryFilter').value;let cards=d.cards.filter(c=>(!search||[c.title,c.description,c.category].join(' ').toLocaleLowerCase('tr').includes(search))&&(rarity==='all'||rarity===c.rarity)&&(category==='all'||category==='cat:'+c.category)&&(!$('favoriteFilter').checked||c.favorite));const sort=$('cardSort').value;if(sort==='name')cards.sort((a,b)=>a.title.localeCompare(b.title,'tr'));if(sort==='favorite')cards.sort((a,b)=>Number(b.favorite)-Number(a.favorite));if(sort==='rarity'){const order=['common','rare','epic','legendary'];cards.sort((a,b)=>order.indexOf(b.rarity)-order.indexOf(a.rarity));}return cards;}
-function paint(canvas,c,d,side='front',ratio=1){return R.draw(canvas,c,d,{side,ratio}).catch(error=>{console.error(error);toast('Kart çizilemedi.',true);});}
-function renderGallery(){const d=active(),cards=filteredCards(),odds=C.probabilities(d);$('cardGrid').replaceChildren();$('visibleCount').textContent=`${cards.length} / ${d.cards.length} kart`;$('noCards').classList.toggle('hidden',cards.length>0);if(!cards.length&&d.cards.length){$('cardGrid').append(el('p','Bu filtrelere uygun kart bulunamadı.','muted'));$('noCards').classList.add('hidden');}
- for(const c of cards){const tile=el('article',undefined,'library-card'),surface=el('button',undefined,'card-surface'),canvas=el('canvas'),meta=el('div',undefined,'card-meta'),buttons=el('div',undefined,'card-buttons');tile.classList.toggle('excluded',c.excluded);tile.dataset.rarity=c.rarity;surface.setAttribute('aria-label',`${c.title||'İsimsiz kart'} kartını aç`);surface.append(canvas,el('span',undefined,'holo'));surface.onclick=()=>inspect(c.id);paint(canvas,c,d);const badge=el('span',C.RARITIES[c.rarity].name,'chip');badge.style.color=C.RARITIES[c.rarity].color;meta.append(badge,el('span',c.excluded?'Çekime kapalı':odds.has(c.id)?'%'+(odds.get(c.id)*100).toFixed(1):'Desteden çekildi','card-prob'));
-   const favorite=el('button',c.favorite?'★':'☆','icon-btn');favorite.title='Favori durumunu değiştir';favorite.setAttribute('aria-label',favorite.title);favorite.classList.toggle('favorite-on',c.favorite);favorite.onclick=()=>{c.favorite=!c.favorite;changed();};const exclude=el('button',c.excluded?'⊘':'◉','icon-btn');exclude.title=c.excluded?'Çekime dahil et':'Çekimden hariç tut';exclude.setAttribute('aria-label',exclude.title);exclude.onclick=()=>{c.excluded=!c.excluded;changed();};const duplicate=el('button','▣','icon-btn');duplicate.title='Kartı kopyala';duplicate.setAttribute('aria-label',duplicate.title);duplicate.onclick=()=>{if(!canAddCards())return;try{C.add(d,{...c,id:C.uid(),title:c.title.slice(0,90)+' (kopya)'});changed();}catch(error){toast(error.message,true);}};const edit=el('button','✎','icon-btn edit-btn');edit.title='Kartı düzenle';edit.setAttribute('aria-label',edit.title);edit.onclick=()=>openCard(c.id);const remove=el('button','⌫','icon-btn');remove.title='Kartı sil';remove.setAttribute('aria-label',remove.title);remove.onclick=()=>ask('Kart silinsin mi?',`“${c.title||'İsimsiz kart'}” bu desteden, masadan ve kullanılanlardan kaldırılacak.`,()=>{C.remove(d,c.id);changed();});buttons.append(favorite,exclude,duplicate,edit,remove);tile.append(surface,meta,buttons);$('cardGrid').append(tile);
- }
-}
-function cardDimensions(){const width=globalThis.innerWidth<=750?148:180;return{width,height:width*500/360+39};}
-function tokenPosition(token){const size=cardDimensions(),w=Math.max(1,($('tableStage').clientWidth||800)-size.width),h=Math.max(1,($('tableStage').clientHeight||770)-size.height);return{w,h,left:token.x*w,top:token.y*h};}
-function renderTable(){const d=active();if(!d)return;$('tableCards').replaceChildren();$('tableEmpty').classList.toggle('hidden',d.session.hand.length>0);for(const [i,t] of d.session.hand.entries()){const card=d.cards.find(c=>c.id===t.cardId);if(!card)continue;const token=el('article',undefined,'table-token'),button=el('button',undefined,'flip-surface'),body=el('div',undefined,'flip-body'),front=el('div',undefined,'face front-face'),back=el('div',undefined,'face back-face'),fc=el('canvas'),bc=el('canvas'),actions=el('div',undefined,'token-actions');token.dataset.tokenId=t.id;token.dataset.rarity=card.rarity;token.style.zIndex=i+1;token.classList.toggle('face-down',!t.faceUp);if(dealIds.has(t.id)){token.classList.add('dealing');token.style.setProperty('--delay',`${i%50*60}ms`);}const pos=tokenPosition(t);token.style.left=pos.left+'px';token.style.top=pos.top+'px';button.setAttribute('aria-label',`${card.title||'Kart'}: tıklayarak çevir, sürükleyerek taşı`);front.append(fc,el('span',undefined,'holo'));back.append(bc);body.append(front,back);button.append(body);paint(fc,card,d);paint(bc,card,d,'back');
-   const use=el('button','Kullan'),give=el('button','Geri koy'),detail=el('button','Aç');use.onclick=()=>{C.use(d,t.id);sound('use');changed();};give.onclick=()=>{C.giveBack(d,t.id);changed();};detail.onclick=()=>inspect(card.id);actions.append(use,give,detail);token.append(button,actions);bindDrag(button,token,t);$('tableCards').append(token);}
- $('usedCards').replaceChildren();$('usedBadge').textContent=d.session.used.length;$('restoreUsedBtn').disabled=!d.session.used.length;
- if(!d.session.used.length)$('usedCards').append(el('p','Kullandığın kartlar burada birikir.','muted'));for(const t of d.session.used){const card=d.cards.find(c=>c.id===t.cardId);if(!card)continue;const box=el('article',undefined,'used-card'),canvas=el('canvas'),give=el('button','↶ Desteye geri koy','quiet');paint(canvas,card,d);give.onclick=()=>{C.giveBack(d,t.id);changed();};box.append(canvas,give);$('usedCards').append(box);}
-}
-function bindDrag(button,node,t){let drag=null,skipClick=false;button.onclick=()=>{if(skipClick){skipClick=false;return;}t.faceUp=!t.faceUp;node.classList.toggle('face-down',!t.faceUp);sound('flip');persist();};button.onpointerdown=e=>{if(e.button!==0)return;const pos=tokenPosition(t);drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,left:pos.left,top:pos.top,moved:false};node.classList.remove('dealing');button.setPointerCapture(e.pointerId);node.classList.add('dragging');};button.onpointermove=e=>{if(!drag||e.pointerId!==drag.pointer)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5)drag.moved=true;const pos=tokenPosition(t);t.x=Math.max(0,Math.min(1,(drag.left+dx)/pos.w));t.y=Math.max(0,Math.min(1,(drag.top+dy)/pos.h));node.style.left=t.x*pos.w+'px';node.style.top=t.y*pos.h+'px';};const finish=e=>{if(!drag||e.pointerId!==drag.pointer)return;skipClick=drag.moved;node.classList.remove('dragging');if(button.hasPointerCapture(e.pointerId))button.releasePointerCapture(e.pointerId);if(drag.moved)persist();drag=null;};button.onpointerup=finish;button.onpointercancel=finish;button.onkeydown=e=>{const dirs={ArrowLeft:[-20,0],ArrowRight:[20,0],ArrowUp:[0,-20],ArrowDown:[0,20]};if(!dirs[e.key])return;e.preventDefault();const pos=tokenPosition(t),[dx,dy]=dirs[e.key];t.x=Math.max(0,Math.min(1,t.x+dx/pos.w));t.y=Math.max(0,Math.min(1,t.y+dy/pos.h));node.style.left=t.x*pos.w+'px';node.style.top=t.y*pos.h+'px';persist();};}
-function historyEntries(){return state.history.filter(h=>$('historyFilter').value==='all'||h.deckId===state.activeId);}
-function renderHistory(){$('historyList').replaceChildren();const records=historyEntries();if(!records.length)$('historyList').append(el('p','İlk kartını çektiğinde geçmişin burada görünür.','muted'));for(const h of records){const row=el('article',undefined,'history-row'),date=new Date(h.at),details=el('div',undefined,'history-details');details.append(el('strong',h.deckName),el('p',h.cards.map(c=>c.title||'İsimsiz kart').join(' · ')),el('small',`${h.cards.length} kart çekildi`));row.append(el('span',date.toLocaleString('tr-TR'),'history-date'),details);if(state.decks.some(d=>d.id===h.deckId)){const button=el('button','Desteyi aç','outline');button.onclick=()=>goDeck(h.deckId);row.append(button);}$('historyList').append(row);}}
-async function prepareImage(file){if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('PNG, JPG veya WebP görsel seç.');if(file.size>12*1024*1024)throw Error('Görsel en fazla 12 MB olabilir.');const bitmap=await createImageBitmap(file);try{const max=1000,scale=Math.min(1,max/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/webp',.82);if(data.length>900000)data=canvas.toDataURL('image/webp',.55);if(data.length>900000)throw Error('Bu görsel sıkıştırılamadı. Daha küçük bir görsel seç.');return data;}finally{bitmap.close();}}
-async function imageUpload(input,done,status){const file=$(input).files[0];if(!file)return;uploads++;$('saveCardBtn').disabled=true;$('saveDeckBtn').disabled=true;if(status)$(status).textContent='Görsel hazırlanıyor…';try{const data=await prepareImage(file);await done(data);if(status)$(status).textContent='Görsel eklendi';}catch(error){toast(error.message,true);if(status)$(status).textContent='Görsel eklenemedi';}finally{uploads--;$('saveCardBtn').disabled=uploads>0;$('saveDeckBtn').disabled=uploads>0;$(input).value='';}}
-function openDeck(id=null){if(!id&&!canAddDeck())return;const existing=state.decks.find(d=>d.id===id);deckDraft=existing?structuredClone(existing):C.deck();$('deckDialogTitle').textContent=existing?'Desteyi düzenle':'Yeni deste';$('deckNameInput').value=existing?deckDraft.name:'';$('deckDescInput').value=deckDraft.description;fillPackSelect($('deckPackInput'),existing?deckDraft.packId:defaultPackId());$('backTextInput').value=existing?deckDraft.back.text:'';$('backColorInput').value=deckDraft.back.color;$('backPatternInput').value=deckDraft.back.pattern;$('deckCoverStatus').textContent=deckDraft.cover?'Kapak görseli eklendi':'Görsel seçilmedi';$('backFileStatus').textContent=deckDraft.back.image?'Arka yüz görseli eklendi':'Özel desen kullanılacak';$('deckError').textContent='';previewBack();$('deckDialog').showModal();$('deckNameInput').focus();}
-function readDeckDraft(){deckDraft.name=$('deckNameInput').value.trim().slice(0,80)||'Yeni deste';deckDraft.description=$('deckDescInput').value.slice(0,500);deckDraft.packId=packById($('deckPackInput').value)?$('deckPackInput').value:'';deckDraft.back.text=$('backTextInput').value.trim().slice(0,80)||deckDraft.name;deckDraft.back.color=$('backColorInput').value;deckDraft.back.pattern=$('backPatternInput').value;return deckDraft;}
-function previewBack(){if(deckDraft)paint($('backPreview'),null,readDeckDraft(),'back',.65);}
-function openCard(id=null){const d=active();if(!d)return;if(!id&&(d.cards.length>=200||!canAddCards())){toast('Bu desteye yeni kart eklenemiyor.',true);return;}const existing=d.cards.find(c=>c.id===id);cardDraft=existing?structuredClone(existing):{id:C.uid(),title:'',description:'',category:'',rarity:'common',weight:1,image:'',art:'',favorite:false,excluded:false,style:{...C.STYLE,accent:d.back.color}};$('cardDialogTitle').textContent=existing?'Kartı düzenle':'Yeni kart';const values={cardTitleInput:cardDraft.title,cardDescInput:cardDraft.description,cardCategoryInput:cardDraft.category,cardRarityInput:cardDraft.rarity,cardWeightInput:cardDraft.weight,cardArtInput:cardDraft.art,cardFrameInput:cardDraft.style.frame,cardLayoutInput:cardDraft.style.layout,cardAccentInput:cardDraft.style.accent,cardTextColorInput:cardDraft.style.text,cardTitleSizeInput:cardDraft.style.titleSize,cardBodySizeInput:cardDraft.style.bodySize,cardImageScaleInput:cardDraft.style.imageScale*100,cardImageXInput:cardDraft.style.imageX*100,cardImageYInput:cardDraft.style.imageY*100,cardImageShapeInput:cardDraft.style.imageShape};for(const [key,value] of Object.entries(values))$(key).value=value;$('cardFavoriteInput').checked=cardDraft.favorite;$('cardExcludedInput').checked=cardDraft.excluded;$('cardImageStatus').textContent=cardDraft.image?'Kendi görselin kullanılıyor.':'Kendi görselini ekleyebilir veya hazır çizim seçebilirsin.';$('cardError').textContent='';previewCard();$('cardDialog').showModal();}
-function readCardDraft(){const c=cardDraft;c.title=$('cardTitleInput').value.trim();c.description=$('cardDescInput').value;c.category=$('cardCategoryInput').value.trim();c.rarity=$('cardRarityInput').value;c.weight=Number($('cardWeightInput').value);c.art=$('cardArtInput').value;c.favorite=$('cardFavoriteInput').checked;c.excluded=$('cardExcludedInput').checked;c.style=C.style({frame:$('cardFrameInput').value,layout:$('cardLayoutInput').value,accent:$('cardAccentInput').value,text:$('cardTextColorInput').value,titleSize:Number($('cardTitleSizeInput').value),bodySize:Number($('cardBodySizeInput').value),imageScale:Number($('cardImageScaleInput').value)/100,imageX:Number($('cardImageXInput').value)/100,imageY:Number($('cardImageYInput').value)/100,imageShape:$('cardImageShapeInput').value});$('imageScaleValue').textContent='%'+Math.round(c.style.imageScale*100);return c;}
-async function previewCard(){if(!cardDraft)return;const revision=++previewRevision,c=structuredClone(readCardDraft()),d=active();const canvas=document.createElement('canvas');await paint(canvas,c,d);if(revision===previewRevision){const dest=$('cardPreview');dest.width=canvas.width;dest.height=canvas.height;dest.getContext('2d').drawImage(canvas,0,0);}}
-function inspect(id){const d=active(),c=d?.cards.find(c=>c.id===id);if(!c)return;inspectedId=id;inspectSide='front';$('inspectTitle').textContent=c.title||'İsimsiz kart';$('inspectDescription').textContent=c.description||'Bu kartta açıklama bulunmuyor.';$('inspectRarity').textContent=C.RARITIES[c.rarity].name;$('inspectRarity').style.color=C.RARITIES[c.rarity].color;const odds=C.probabilities(d).get(c.id);$('inspectMeta').textContent=`${c.category||'Kategorisiz'} · Ağırlık: ${c.weight} · ${c.excluded?'Çekime kapalı':odds===undefined?'Desteden çekildi':'Şu anki çekim olasılığı: %'+(odds*100).toFixed(2)}`;paint($('inspectCanvas'),c,d,'front',1.5);$('inspectDialog').showModal();}
-function safeName(name){return name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,65)||'kartlar';}
-async function download(blob,name){try{const file=new File([blob],name,{type:blob.type});if(/Android|iPhone|iPad/i.test(navigator.userAgent)&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return;}}catch(error){if(error&&error.name==='AbortError')return;}const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
-function jsonDownload(value,name){download(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}),name);}
-function sound(kind='draw'){if(state.prefs.sound==='none'||state.prefs.volume<=0)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();const now=audio.currentTime,level=state.prefs.volume*.16,type=state.prefs.sound;if(type==='paper'){const length=Math.floor(audio.sampleRate*.16),buffer=audio.createBuffer(1,length,audio.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*(1-i/length);const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();filter.type='highpass';filter.frequency.value=kind==='shuffle'?750:1400;gain.gain.value=level*2;src.buffer=buffer;src.connect(filter);filter.connect(gain);gain.connect(audio.destination);src.start(now);}else{const notes=type==='magic'?[523.25,659.25,783.99]:[kind==='flip'?440:330];notes.forEach((frequency,i)=>{const osc=audio.createOscillator(),gain=audio.createGain(),start=now+i*.075;osc.type=type==='magic'?'sine':'triangle';osc.frequency.value=frequency;gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(level,start+.015);gain.gain.exponentialRampToValueAtTime(.0001,start+(type==='magic'?.35:.14));osc.connect(gain);gain.connect(audio.destination);osc.start(start);osc.stop(start+.4);});}}catch{}}
-function busy(title,message){$('busyTitle').textContent=title;$('busyText').textContent=message;$('busyProgress').value=0;$('busyDialog').showModal();}
-async function pdfExport(cards,backs,guides){const d=active();if(!cards.length)throw Error('PDF için en az bir kart seç.');busy('Kartların baskıya hazırlanıyor…','Kart görselleri oluşturuluyor.');try{const fronts=[],rear=[],total=cards.length*(backs?2:1);let processed=0;for(const c of cards){for(const side of backs?['front','back']:['front']){const canvas=document.createElement('canvas');await R.draw(canvas,c,d,{side,ratio:1.6});const ctx=canvas.getContext('2d');ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.restore();const base64=canvas.toDataURL('image/jpeg',.9).split(',')[1],bytes=Uint8Array.from(atob(base64),ch=>ch.charCodeAt(0)),img={bytes,width:canvas.width,height:canvas.height};(side==='front'?fronts:rear).push(img);$('busyProgress').value=Math.round(++processed/total*100);$('busyText').textContent=`${processed} / ${total} yüz hazır`;await new Promise(resolve=>setTimeout(resolve,0));}}const bytes=P.build(P.sheetPages(fronts,rear,guides));download(new Blob([bytes],{type:'application/pdf'}),`${safeName(d.name)}-Kartlar.pdf`);toast('Yazdırılabilir PDF hazır.');}finally{$('busyDialog').close();}}
+const KEY = 'simya-bulmacasi-v1';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const stars = (n, max) => '★'.repeat(n) + (max ? '☆'.repeat(Math.max(0, max - n)) : '');
+const starsH = (n, max) => '★'.repeat(n) + `<span class="emp">${'★'.repeat(Math.max(0, max - n))}</span>`;
+const trLower = s => String(s || '').toLocaleLowerCase('tr').trim();
 
-function openTemplates(){$('templateList').replaceChildren();for(const info of C.TEMPLATE_INFO){const tile=el('article',undefined,'template-card'),symbol=el('span',info.symbol),button=el('button','Bu şablonu ekle →','outline');symbol.style.color=info.color;tile.append(symbol,el('h3',info.name),el('p',info.description),button);button.onclick=()=>{if(!canAddDeck()||!canAddCards(6))return;const d=C.template(info.id);d.packId=defaultPackId();state.decks.unshift(d);state.activeId=d.id;screen='deck';view='cards';resetFilters();$('templatesDialog').close();changed();toast('Şablon eklendi. Kartlarını değiştirebilirsin.');};$('templateList').append(tile);}$('templatesDialog').showModal();}
-async function drawCards(){if(drawing)return;const d=active();try{const count=Number($('drawCount').value),drawn=C.draw(d,count);drawing=true;dealIds=new Set(drawn.map(t=>t.id));state.history.unshift({id:C.uid(),at:Date.now(),deckId:d.id,deckName:d.name,cards:drawn.map(t=>{const c=d.cards.find(c=>c.id===t.cardId);return{id:c.id,title:c.title,rarity:c.rarity};})});state.history=state.history.slice(0,500);view='table';sound('draw');changed();if(typeof afterDraw==='function')afterDraw(drawn,d);await new Promise(resolve=>setTimeout(resolve,700+(drawn.length-1)*60));dealIds.clear();drawing=false;render();if(drawn.length<count)toast(`Destede kalan ${drawn.length} kartın tamamı çekildi.`);}catch(error){drawing=false;dealIds.clear();toast(error.message,true);render();}}
-function openSettings(){$('themeInput').value=state.prefs.theme;$('animationInput').value=state.prefs.animation;$('soundInput').value=state.prefs.sound;$('volumeInput').value=Math.round(state.prefs.volume*100);$('backgroundStatus').textContent=state.prefs.background?'Özel masa arka planı kullanılıyor.':'Temanın masa arka planı kullanılıyor.';$('settingsDialog').showModal();}
-$('newDeckBtn').onclick=()=>openDeck();$('editDeckBtn').onclick=()=>openDeck(active()?.id);
-for(const id of ['homeBtn','homeBrand'])$(id).onclick=event=>{event.preventDefault?.();if(drawing)return;screen='home';render();};
-$('deckForm').onsubmit=event=>{event.preventDefault();if(uploads)return;try{if(!$('deckNameInput').value.trim())throw Error('Deste adı gir.');const d=readDeckDraft(),index=state.decks.findIndex(item=>item.id===d.id);d.updatedAt=Date.now();if(index<0){if(!canAddDeck())return;state.decks.unshift(d);}else state.decks[index]=d;state.activeId=d.id;screen='deck';$('deckDialog').close();changed();}catch(error){$('deckError').textContent=error.message;}};
-for(const id of ['deckNameInput','deckDescInput','backTextInput','backColorInput','backPatternInput'])$(id).oninput=previewBack;
-$('deckCoverFile').onchange=()=>{const draft=deckDraft;return imageUpload('deckCoverFile',data=>{draft.cover=data;},'deckCoverStatus');};$('backFile').onchange=()=>{const draft=deckDraft;return imageUpload('backFile',data=>{draft.back.image=data;if(deckDraft===draft)previewBack();},'backFileStatus');};
-$('removeCoverBtn').onclick=()=>{deckDraft.cover='';$('deckCoverStatus').textContent='Görsel seçilmedi';};$('removeBackBtn').onclick=()=>{deckDraft.back.image='';$('backFileStatus').textContent='Özel desen kullanılacak';previewBack();};
-$('duplicateDeckBtn').onclick=()=>{const d=active();if(!d||!canAddDeck()||!canAddCards(d.cards.length))return;const copy=C.clone(d);state.decks.unshift(copy);goDeck(copy.id);toast('Deste kopyalandı.');};
-$('deleteDeckBtn').onclick=()=>{const d=active();if(d)ask('Deste silinsin mi?',`“${d.name}” destesi, kartları ve masa durumu silinecek. Çekim geçmişi korunur. Saklamak istersen önce Deste dosyası düğmesini kullan.`,()=>{state.decks=state.decks.filter(item=>item.id!==d.id);state.activeId=state.decks[0]?.id||null;screen='home';changed();});};
-for(const id of ['addCardBtn','emptyAddCardBtn'])$(id).onclick=()=>openCard();
-$('cardForm').onsubmit=event=>{event.preventDefault();if(uploads)return;try{const d=active(),draft=readCardDraft();if(!Number.isFinite(draft.weight)||draft.weight<.01||draft.weight>1000)throw Error('Çıkma ağırlığı 0,01–1000 arasında olmalı.');const c=C.card(draft),index=d.cards.findIndex(x=>x.id===c.id);if(index<0){if(!canAddCards())return;C.add(d,c);}else d.cards[index]=c;d.updatedAt=Date.now();$('cardDialog').close();changed();toast('Kart kaydedildi.');}catch(error){$('cardError').textContent=error.message;}};
-for(const id of ['cardTitleInput','cardDescInput','cardCategoryInput','cardRarityInput','cardWeightInput','cardFavoriteInput','cardExcludedInput','cardArtInput','cardFrameInput','cardLayoutInput','cardAccentInput','cardTextColorInput','cardTitleSizeInput','cardBodySizeInput','cardImageScaleInput','cardImageXInput','cardImageYInput','cardImageShapeInput'])$(id).oninput=previewCard;
-$('cardImageFile').onchange=()=>{const draft=cardDraft;return imageUpload('cardImageFile',data=>{draft.image=data;if(cardDraft===draft)previewCard();},'cardImageStatus');};$('removeCardImageBtn').onclick=()=>{cardDraft.image='';$('cardImageStatus').textContent='Kendi görselin kaldırıldı.';previewCard();};
-for(const id of ['cardSearch','rarityFilter','categoryFilter','cardSort','favoriteFilter'])$(id).oninput=renderGallery;
-for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>showView(button.dataset.view);
-$('drawBtn').onclick=drawCards;$('shuffleBtn').onclick=async()=>{if(drawing)return;const d=active();d.session.remaining=C.shuffle(d.session.remaining);$('shuffleBtn').classList.add('is-shuffling');sound('shuffle');await persist();setTimeout(()=>$('shuffleBtn').classList.remove('is-shuffling'),600);toast(d.prefs.weighted?'Deste karıştırıldı. Çekim ağırlıkları kullanılacak.':'Deste karıştırıldı. Kartlar eşit olasılıkla çekilecek.');};
-for(const [id,key] of [['noRepeatInput','noRepeat'],['weightedInput','weighted']])$(id).onchange=()=>{active().prefs[key]=$(id).checked;changed();};
-$('flipAllBtn').onclick=()=>{const d=active();if(!d)return;const faceUp=d.session.hand.some(t=>!t.faceUp);d.session.hand.forEach(t=>t.faceUp=faceUp);sound('flip');changed();};
-$('resetBtn').onclick=()=>{const d=active();if(d)ask('Masa sıfırlansın mı?','Eldeki ve kullanılan bütün kartlar desteye döner. Çekim geçmişin korunur.',()=>{C.reset(d);changed();});};$('restoreUsedBtn').onclick=()=>{C.restoreUsed(active());changed();toast('Kullanılan kartlar desteye döndü.');};
-$('historyFilter').onchange=renderHistory;$('clearHistoryBtn').onclick=()=>{const current=$('historyFilter').value==='current';ask('Çekim geçmişi temizlensin mi?',current?'Bu destenin geçmişi temizlenecek. Kartların ve masan korunur.':'Bütün destelerin çekim geçmişi temizlenecek. Kartların ve masan korunur.',()=>{state.history=current?state.history.filter(h=>h.deckId!==state.activeId):[];changed();});};
-$('historyCsvBtn').onclick=()=>{const escape=value=>{let s=String(value??'');if(/^[=+@-]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"';};const rows=[['Tarih','Deste','Kart','Nadirlik'],...historyEntries().flatMap(h=>h.cards.map(c=>[new Date(h.at).toLocaleString('tr-TR'),h.deckName,c.title,C.RARITIES[c.rarity].name]))];download(new Blob(['\ufeff'+rows.map(row=>row.map(escape).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'Kart-Atolyesi-Cekim-Gecmisi.csv');};
-$('inspectFlipBtn').onclick=()=>{const d=active(),c=d.cards.find(c=>c.id===inspectedId);inspectSide=inspectSide==='front'?'back':'front';sound('flip');paint($('inspectCanvas'),c,d,inspectSide,1.5);};$('inspectEditBtn').onclick=()=>{$('inspectDialog').close();openCard(inspectedId);};$('inspectPngBtn').onclick=async()=>{try{const d=active(),c=d.cards.find(c=>c.id===inspectedId),canvas=document.createElement('canvas');await R.draw(canvas,c,d,{side:inspectSide,ratio:2});canvas.toBlob(blob=>{if(blob)download(blob,`${safeName(c.title||'Kart')}-${inspectSide==='front'?'On':'Arka'}.png`);},'image/png');}catch(error){toast(error.message,true);}};
-for(const id of ['templatesBtn','homeTemplatesBtn'])$(id).onclick=openTemplates;
-$('settingsBtn').onclick=openSettings;for(const [id,key] of [['themeInput','theme'],['animationInput','animation'],['soundInput','sound']])$(id).onchange=()=>{state.prefs[key]=$(id).value;changed();};$('volumeInput').oninput=()=>{state.prefs.volume=Number($('volumeInput').value)/100;persist();};$('soundTestBtn').onclick=()=>sound('draw');$('backgroundFile').onchange=()=>imageUpload('backgroundFile',data=>{state.prefs.background=data;changed();},'backgroundStatus');$('removeBackgroundBtn').onclick=()=>{state.prefs.background='';$('backgroundStatus').textContent='Temanın masa arka planı kullanılıyor.';changed();};
-$('backupBtn').onclick=()=>jsonDownload(state,'Kart-Atolyesi-Yedek.json');$('exportDeckBtn').onclick=()=>{const d=active();if(d)jsonDownload({type:'kart-atolyesi-deste',version:1,deck:d},`${safeName(d.name)}-Deste.json`);};
-$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=async()=>{const file=$('importFile').files[0];if(!file)return;try{if(file.size>200*1024*1024)throw Error('Dosya 200 MB sınırını aşıyor. Destelerini tek tek dışa aktarabilirsin.');const raw=JSON.parse(await file.text());pendingImport=validate(raw);if(state.decks.length+pendingImport.decks.length>50||state.decks.reduce((s,d)=>s+d.cards.length,0)+pendingImport.decks.reduce((s,d)=>s+d.cards.length,0)>1000)throw Error('Yükleme 50 deste / 1000 kart sınırını aşacak.');const packNames=pendingImport.packs.map(p=>`“${p.name}”`).join(', ');$('importSummary').textContent=(pendingImport.packs.length?`${pendingImport.packs.length} kampanya paketi (${packNames}), `:'')+`${pendingImport.decks.length} deste, ${pendingImport.decks.reduce((sum,d)=>sum+d.cards.length,0)} kart ve ${pendingImport.history.length} geçmiş kaydı eklenecek.`;fillPackSelect($('importPack'),pendingImport.kind==='yedek'?'':defaultPackId());$('importPackRow').classList.toggle('hidden',pendingImport.kind==='paket');$('importPrefs').checked=false;$('importPrefs').disabled=!pendingImport.prefs;$('importDialog').showModal();}catch(error){pendingImport=null;toast(error.message||'Dosya yüklenemedi.',true);}finally{$('importFile').value='';}};
-$('confirmImportBtn').onclick=()=>{if(!pendingImport)return;const packMap=mergePacks(pendingImport.packs),target=packById($('importPack').value)?$('importPack').value:'';for(const d of pendingImport.decks)d.packId=packMap.get(d.packId)||(packById(d.packId)?d.packId:target);const existing=new Set(state.decks.map(d=>d.id)),map=new Map();for(const d of pendingImport.decks){const old=d.id;if(existing.has(d.id)){d.id=C.uid();d.name=d.name.slice(0,70)+' (kopya)';}map.set(old,d.id);existing.add(d.id);}state.decks.unshift(...pendingImport.decks);state.history=[...pendingImport.history.map(h=>({...h,id:C.uid(),deckId:map.get(h.deckId)||h.deckId})),...state.history].sort((a,b)=>b.at-a.at).slice(0,500);if($('importPrefs').checked&&pendingImport.prefs)state.prefs=pendingImport.prefs;let message='Dosya eklendi. Önceki destelerin korundu.';if(pendingImport.kind==='paket'&&packMap.get(pendingImport.packs[0].id)){if(pendingImport.decks.length)state.activeId=pendingImport.decks[0].id;state.packView=packMap.get(pendingImport.packs[0].id);screen='home';message=`“${packById(state.packView).name}” paketine ${pendingImport.decks.length} deste eklendi. Önceki destelerin korundu.`;}else if(pendingImport.decks.length){state.activeId=pendingImport.decks[0].id;screen='deck';view='cards';resetFilters();}pendingImport=null;$('importDialog').close();changed();toast(message);};
-$('pdfBtn').onclick=()=>{$('pdfError').textContent='';$('pdfScope').value='all';$('pdfBacks').checked=true;$('pdfGuides').checked=true;$('pdfDialog').showModal();};$('pdfForm').onsubmit=async event=>{event.preventDefault();const cards=$('pdfScope').value==='filtered'?filteredCards():active().cards;if(!cards.length){$('pdfError').textContent='PDF için en az bir kart gerekir.';return;}$('pdfDialog').close();try{await pdfExport(structuredClone(cards),$('pdfBacks').checked,$('pdfGuides').checked);}catch(error){toast('PDF oluşturulamadı: '+error.message,true);}};
-$('fullscreenBtn').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{toast('Tam ekran açılamadı. Tarayıcının F11 tuşunu kullanabilirsin.',true);}};
-$('confirmYes').onclick=()=>{$('confirmDialog').close();const action=confirmAction;confirmAction=null;action?.();};$('confirmNo').onclick=()=>{$('confirmDialog').close();confirmAction=null;};
-for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>$(button.dataset.close).close();$('busyDialog').addEventListener('cancel',event=>event.preventDefault());
-new ResizeObserver(()=>{if(view==='table'&&active())renderTable();}).observe($('tableStage'));
-async function init(){resetFilters();$('historyFilter').value='current';$('drawCount').value='1';for(const id of ['newDeckBtn','templatesBtn','importBtn','backupBtn'])$(id).disabled=true;try{db=await openDB();const saved=await readDB();if(saved){const {kind,...loaded}=validate(saved);state={type:'kart-atolyesi-yedek',version:1,...loaded};}else{const d=C.template('loot');state.decks=[d];state.activeId=d.id;}storageReady=true;render();if(saved)$('saveStatus').textContent='Değişiklikler kaydedildi';else await persist();}catch(error){if(!state.decks.length){const d=C.template('loot');state.decks=[d];state.activeId=d.id;}storageReady=false;render();$('saveStatus').textContent='Otomatik kayıt kapalı · Yedek al';toast('Kayıtlar açılamadı. Desteni Yedek al düğmesiyle saklayabilirsin.',true);}finally{for(const id of ['newDeckBtn','templatesBtn','importBtn','backupBtn'])$(id).disabled=false;}}
-// init() paketler.js'in sonunda çağrılır (bütün betikler yüklendikten sonra).
+/* ---------- Durum ---------- */
+function fresh() {
+  return { v: 1, gold: 60, xp: 0, un: Object.fromEntries(INGS.filter(i => i.bas).map(i => [i.id, 1])), uses: {}, att: 0, book: {}, shelf: {},
+    orders: null, masa: [], ses: true, st: { brew: 0, boom: 0, mud: 0, sold: 0, ord: 0 }, kamp: '', hosgeldin: false, tool: 'kazan', slots: [null, null, null, null] };
+}
+/* Her evrenin ilerlemesi ayrı saklanır; Klasik fantastik eski kaydı (KEY) kullanmaya devam eder. */
+const EVKEY = 'simya-bulmacasi-evren';
+const keyOf = id => id === 'klasik' ? KEY : KEY + '-' + id;
+function readEv() { try { const id = localStorage.getItem(EVKEY); return EVREN[id] ? id : 'klasik'; } catch { return 'klasik'; } }
+applyEvren(readEv());
+function parseState(raw) { try { const o = JSON.parse(raw); if (o && o.v === 1) { const f = fresh(); return Object.assign(f, o, { st: Object.assign(f.st, o.st) }); } } catch { } return null; }
+function load(id = EV.id) { let r = null; try { r = localStorage.getItem(keyOf(id)); } catch { } return fixSlots(parseState(r) || fresh()); }
+function fixSlots(s) {
+  if (!Array.isArray(s.slots) || s.slots.length !== 4) s.slots = [null, null, null, null];
+  s.slots = s.slots.map(x => x && ING[x] && s.un[x] ? x : null); if (!TOOL[s.tool]) s.tool = 'kazan'; return s;
+}
+let S = load();
+function save() { try { localStorage.setItem(keyOf(EV.id), JSON.stringify(S)); } catch { toast('Kaydedilemedi: tarayıcı depolaması dolu olabilir', 'bad'); } }
+
+function lvIdx() { let i = 0; LEVELS.forEach((l, k) => { if (S.xp >= l.xp) i = k; }); return i; }
+const lvN = () => lvIdx() + 1;
+const toolOpen = t => TOOL[t].lv <= lvN();
+
+/* ---------- Simya kuralları ---------- */
+function traitsOf(id) { return Object.entries(ING[id].t).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])); }
+function knownCount(id) { const u = S.uses[id] || 0, n = u >= 6 ? 3 : u >= 3 ? 2 : u >= 1 ? 1 : 0; return Math.min(n, traitsOf(id).length); }
+function knownTraits(id) { return traitsOf(id).slice(0, knownCount(id)); }
+function vec(ids) { const v = { s: 0, y: 0, c: 0, g: 0, k: 0, r: 0, x: 0 }; ids.forEach(id => { const t = ING[id].t; for (const a in t) v[a] += t[a]; }); return v; }
+function condOK(p, v) { for (const a in p.k) { const n = p.k[a]; if (n > 0 ? v[a] < n : v[a] > n) return false; } return true; }
+function noiseBad(p, v) { return AX.filter(a => !(a in p.k) && (a === 'x' ? v.x > 2 : Math.abs(v[a]) > 2)); }
+function quality(p, v) { let ex = 0, no = 0; for (const a of AX) { if (a in p.k) ex += Math.abs(v[a]) - Math.abs(p.k[a]); else no += Math.abs(v[a]); } const sc = ex - no * .5; return sc >= 3 ? 2 : sc >= 1 ? 1 : 0; }
+function resolve(tool, ids) {
+  const v = vec(ids);
+  if (v.x >= 3) return { type: 'boom', v };
+  const m = PRODS.filter(p => p.al === tool && condOK(p, v) && !noiseBad(p, v).length)
+    .sort((a, b) => Object.keys(b.k).length - Object.keys(a.k).length || b.tier - a.tier);
+  if (!m.length) return { type: 'mud', v, near: nearMiss(tool, v) };
+  return { type: 'ok', p: m[0], v, q: quality(m[0], v) };
+}
+function nearMiss(tool, v) {
+  const ps = PRODS.filter(p => p.al === tool);
+  for (const p of ps) { if (condOK(p, v)) { const bad = noiseBad(p, v); if (bad.length) return { p, kind: 'noise', axes: bad }; } }
+  for (const p of ps) {
+    if (noiseBad(p, v).length) continue;
+    const short = Object.entries(p.k).filter(([a, n]) => n > 0 ? v[a] < n : v[a] > n);
+    if (short.length && short.every(([a, n]) => Math.abs(v[a] - n) <= 1)) return { p, kind: 'short', axes: short.map(([a, n]) => [a, n]) };
+  }
+  return null;
+}
+/* Verim: çoğunlukla 1, sık sık 2, ara sıra 3, çok nadiren 4-5. Kalite ve ustalık yüksek adedi kolaylaştırır.
+   Çok nadir kusursuz arıtma: +1-2 adet ve bir kalite artışı (kalite zaten ★★★ ise +1 adet daha). */
+function rollYield(q) {
+  const lv = lvIdx(), bon = q * .06 + lv * .025, r = Math.random();
+  let n = r < .02 + bon * .3 ? (Math.random() < .75 ? 4 : 5) : r < .10 + bon * .9 ? 3 : r < .35 + bon * 1.9 ? 2 : 1;
+  const ks = Math.random() < .01 + lv * .004 + q * .005;
+  if (ks) { n += Math.random() < .5 ? 2 : 1; if (q < 2) q++; else n++; }
+  return { n, q, ks };
+}
+const yieldRule = () => `başarıda 1 adet; DC'yi 5+ geçersen 2, 10+ geçersen 3 adet; doğal 20 = ${EV.ks} (+1 adet, +1 kalite)`;
+function yieldTxt(b) {
+  const top = b.top ?? b.n, ad = b.ad || 1;
+  return `en iyi üretimde ×${ad} adet · toplam ${top} adet` + (b.ks ? ` · ${b.ks} kez ${EV.ks}` : '');
+}
+const fx = (e, q) => e.replace(/\{([^}]*)\}/g, (_, s) => { const p = s.split('|'); return p[Math.min(q, p.length - 1)]; });
+const condTxt = (a, n) => `en az ${Math.abs(n)} ${traitName(a, n)}`;
+const prodLabel = p => S.book[p.id] ? p.ad : `bilinmeyen bir ${trLower(p.tur)}`;
+
+function liqColor(v, empty) {
+  if (empty) return '#2b5a86';
+  let w = 0, r = 0, g = 0, b = 0;
+  for (const a of AX) { const val = v[a]; if (!val) continue; const c = ART.hex(traitColor(a, val)), ww = Math.abs(val); w += ww; r += c[0] * ww; g += c[1] * ww; b += c[2] * ww; }
+  if (!w) return '#7d8a96';
+  return ART.rgb([r / w, g / w, b / w]);
+}
+function comboTxt(ids) {
+  const cnt = {}; ids.forEach(id => cnt[id] = (cnt[id] || 0) + 1);
+  return Object.entries(cnt).map(([id, n]) => (n > 1 ? n + '× ' : '') + ING[id].ad).join(' + ');
+}
+
+/* ---------- İpuçları ---------- */
+const hintTh = p => [2 + p.tier * 2, 5 + p.tier * 4, 9 + p.tier * 6];
+function hintLevel(p) { return hintTh(p).filter(x => S.att >= x).length; }
+function hintIng(p) {
+  const [a, n] = Object.entries(p.k)[0];
+  const score = i => (i.t[a] || 0) * Math.sign(n);
+  const c = INGS.filter(i => score(i) > 0).sort((x, y) => score(y) - score(x) || (S.un[y.id] ? 1 : 0) - (S.un[x.id] ? 1 : 0));
+  const own = c.find(i => S.un[i.id]); return own ? { i: own, own: true } : c[0] ? { i: c[0], own: false } : null;
+}
+function hintsHTML(p) {
+  const h = hintLevel(p), th = hintTh(p), out = [];
+  const [a0, n0] = Object.entries(p.k)[0];
+  if (h >= 1) out.push(`<li>🔎 Ana özellik: <b style="color:${traitColor(a0, n0)}">${traitName(a0, n0)}</b>${Math.abs(n0) >= 4 ? ' (çok güçlü)' : Math.abs(n0) >= 3 ? ' (güçlü)' : ''}.</li>`);
+  if (h >= 2) out.push(`<li>📐 Gereken: ${Object.entries(p.k).map(([a, n]) => `<b style="color:${traitColor(a, n)}">${condTxt(a, n)}</b>`).join(', ')}. Diğer özellikler 2'yi geçmesin.</li>`);
+  if (h >= 3) { const s = hintIng(p); if (s) out.push(`<li>🌿 ${s.own ? '' : 'Pazar\'daki '}<b>${esc(s.i.ad)}</b> işe yarayabilir.</li>`); }
+  const nx = th.find(x => x > S.att);
+  if (nx != null) out.push(`<li class="muted">Sonraki ipucu ${nx - S.att} deneme sonra açılır.</li>`);
+  return `<ul class="hints">${out.join('')}</ul>`;
+}
+
+/* ---------- Siparişler ---------- */
+function hash(s) { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function ensureOrders() {
+  const d = today(); if (S.orders && S.orders.day === d) return;
+  const L = lvN(), R = rng(hash('simya|' + (EV.klasik ? '' : EV.id + '|') + d));
+  const pool = PRODS.filter(p => TOOL[p.al].lv <= L && p.tier <= L + 1);
+  const n = L >= 3 ? 4 : 3, list = [], used = new Set(), cust = new Set();
+  for (let i = 0; i < n && used.size < pool.length; i++) {
+    const cand = pool.filter(p => !used.has(p.id)), ws = cand.map(p => S.book[p.id] ? 1 : 2.2);
+    let r = R() * ws.reduce((x, y) => x + y, 0), k = 0; while (k < ws.length - 1 && r > ws[k]) { r -= ws[k]; k++; }
+    const p = cand[k]; used.add(p.id);
+    let c, guard = 0; do { c = MUSTERI[Math.floor(R() * MUSTERI.length)]; } while (cust.has(c) && ++guard < 50); cust.add(c);
+    const minQ = L >= 3 && R() < .35 ? 1 : 0;
+    list.push({ pid: p.id, cust: c, minQ, gold: 20 + p.tier * 20 + minQ * 20, xp: 10 + p.tier * 8 + minQ * 6, ing: null, done: false });
+  }
+  const locked = INGS.filter(i => !S.un[i.id]).sort((a, b) => (a.lv || 0) - (b.lv || 0) || a.fiyat - b.fiyat);
+  if (locked.length && list.length) {
+    let gi = 0; list.forEach((o, i) => { if (PROD[o.pid].tier > PROD[list[gi].pid].tier) gi = i; });
+    list[gi].ing = locked[Math.floor(R() * Math.min(3, locked.length))].id;
+  }
+  S.orders = { day: d, list }; save();
+}
+function shelfCount(pid, minQ = 0) { const a = S.shelf[pid] || [0, 0, 0]; return a.slice(minQ).reduce((x, y) => x + y, 0); }
+function untilMidnight() { const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0); const s = Math.max(0, (m - n) / 1000 | 0); return `${s / 3600 | 0} sa ${(s % 3600) / 60 | 0} dk`; }
+
+/* ---------- XP / seviye ---------- */
+function addXP(n) {
+  const b = lvIdx(); S.xp += n; const a = lvIdx();
+  if (a > b) setTimeout(() => levelUp(a), 900);
+}
+function levelUp(i) {
+  SES.levelup();
+  const tools = TOOLS.filter(t => t.lv === i + 1).map(t => t.ad), ings = INGS.filter(x => x.lv === i + 1).length;
+  openModal(`<div class="lvup"><div class="burst">✦</div><h2>Yeni ustalık: ${esc(LEVELS[i].ad)}!</h2>
+    ${tools.length ? `<p>🔓 <b>${tools.join(', ')}</b> artık kullanılabilir.</p>` : ''}
+    ${ings ? `<p>🧺 Pazar'da <b>${ings}</b> yeni malzeme satışa çıktı.</p>` : ''}
+    ${i + 1 === 3 ? '<p>📜 Artık her gün 4 sipariş gelecek; bazıları kaliteli (★★) iş isteyecek.</p>' : ''}
+    <button class="btn gold" data-close>Harika!</button></div>`);
+  renderTop();
+}
+
+/* ---------- Genel arayüz ---------- */
+let tab = 'atolye', cat = 'hepsi', bookTab = 'tarif', bookTool = 'hepsi', busy = false, q = '';
+const sel = new Set();
+function toast(msg, kind) {
+  const t = document.createElement('div'); t.className = 'toast ' + (kind || ''); t.innerHTML = msg; $('toasts').append(t);
+  setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
+}
+function openModal(html, cls = '') { $('mbox').className = 'mbox ' + cls; $('mbox').innerHTML = html; $('modal').hidden = false; requestAnimationFrame(() => $('modal').classList.add('on')); }
+function closeModal() { $('modal').classList.remove('on'); setTimeout(() => { $('modal').hidden = true; $('mbox').innerHTML = ''; }, 180); if (tab === 'atolye') { updateStage(); } }
+$('modal').addEventListener('click', e => { if (e.target === $('modal') || e.target.closest('[data-close]')) closeModal(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+
+function renderTop() {
+  const i = lvIdx(), cur = LEVELS[i], nx = LEVELS[i + 1];
+  const pct = nx ? Math.round((S.xp - cur.xp) / (nx.xp - cur.xp) * 100) : 100;
+  $('lvName').textContent = cur.ad;
+  $('evIc').textContent = EV.ic; $('evAd').textContent = EV.ad; $('evBtn').title = 'Evren: ' + EV.ad + ' (değiştir)';
+  $('lvBar').style.width = pct + '%';
+  $('lvTxt').textContent = nx ? `${S.xp - cur.xp} / ${nx.xp - cur.xp} XP` : `${S.xp} XP · en yüksek ustalık`;
+  $('gold').textContent = S.gold;
+  $('sesBtn').textContent = S.ses ? '🔊' : '🔇';
+  $('sesBtn').setAttribute('aria-label', S.ses ? 'Sesi kapat' : 'Sesi aç');
+  const ord = S.orders ? S.orders.list.filter(o => !o.done && shelfCount(o.pid, o.minQ) > 0).length : 0;
+  const b = document.querySelector('.tabs [data-t="siparis"] .badge'); if (b) { b.textContent = ord || ''; b.hidden = !ord; }
+}
+function go(t) {
+  tab = t; document.querySelectorAll('.tabs [data-t]').forEach(b => b.setAttribute('aria-current', b.dataset.t === t ? 'page' : 'false'));
+  ensureOrders(); render(); renderTop(); window.scrollTo({ top: 0 });
+}
+function render() { $('view').innerHTML = VIEWS[tab](); if (tab === 'atolye') updateStage(true); }
+
+function chips(id) {
+  const all = traitsOf(id), kn = knownTraits(id);
+  return kn.map(([a, v]) => `<span class="tc" style="--c:${traitColor(a, v)}" title="${traitName(a, v)} ${Math.abs(v)}">${traitIcon(a, v)}${Math.abs(v)}</span>`).join('') +
+    '<span class="tc qm" title="Henüz bilinmeyen özellik">?</span>'.repeat(all.length - kn.length);
+}
+function readingHTML(v) {
+  return `<div class="reading">${AX.map(a => {
+    const val = v[a], A = AXIS[a], div = 'neg' in A, w = Math.min(100, Math.abs(val) / 6 * 100), col = val ? traitColor(a, val) : '#555';
+    const lab = val ? `${traitName(a, val)} ${Math.abs(val)}` : '—';
+    const bar = div ? `<div class="trk div"><i style="--c:${col};width:${w / 2}%;${val < 0 ? 'right:50%' : 'left:50%'}"></i></div>` : `<div class="trk"><i style="--c:${col};width:${w}%;left:0"></i></div>`;
+    return `<div class="rrow${a === 'x' && val >= 3 ? ' hot' : ''}"><span class="rl">${A.ad}</span>${bar}<span class="rv" style="color:${val ? col : ''}">${lab}</span></div>`;
+  }).join('')}</div>`;
+}
+
+/* ---------- Görünümler ---------- */
+const VIEWS = {};
+VIEWS.atolye = () => {
+  const tools = TOOLS.map(t => {
+    const open = toolOpen(t.id);
+    return `<button class="tool ${S.tool === t.id ? 'on' : ''}" data-act="tool" data-id="${t.id}" ${open ? '' : 'disabled'} aria-pressed="${S.tool === t.id}" title="${esc(t.d)}">${ART.toolIcon[t.id]}<span>${t.ad}</span>${open ? '' : `<small>🔒 ${LEVELS[t.lv - 1].ad}</small>`}</button>`;
+  }).join('');
+  const cats = [['hepsi', 'Tümü'], ...Object.entries(KAT)].map(([k, v]) => `<button class="chip ${cat === k ? 'on' : ''}" data-act="cat" data-id="${k}">${v}</button>`).join('');
+  return `<section class="atolye">
+    <div class="lab">
+      <div class="tools">${tools}</div>
+      <div class="stage" id="stage"><div class="aura"></div><div id="appWrap"></div><div class="fx" id="fx"></div><div class="tooldesc" id="toolDesc"></div></div>
+      <div class="mix" id="mix">
+        <div class="slots" id="slots"></div>
+        <div class="pred" id="pred"></div>
+        <div class="mixbtns"><button class="btn ghost" data-act="clear">Boşalt</button><button class="btn gold brew" id="brewBtn" data-act="brew"></button></div>
+      </div>
+    </div>
+    <div class="shelfcol">
+      <div class="shelfhead"><h3>Malzemeler</h3><div class="chips">${cats}</div></div>
+      <div class="ings" id="ings"></div>
+      <p class="muted small">Malzemeye dokun → karışıma eklenir. Renkli işaretler bildiğin özellikler, <b>?</b> henüz bilinmeyenler. Daha fazla malzeme 🧺 Pazar'da.</p>
+    </div></section>`;
+};
+function renderIngs() {
+  const list = INGS.filter(i => S.un[i.id] && (cat === 'hepsi' || i.kat === cat));
+  $('ings').innerHTML = list.map(i => `<button class="ingc" data-act="add" data-id="${i.id}" title="${esc(i.d)}">${ART.ing(i.id)}<span class="nm">${esc(i.ad)}</span><span class="tcs">${chips(i.id)}</span></button>`).join('') ||
+    '<p class="muted">Bu türde açık malzeme yok. Pazar\'a bak.</p>';
+}
+function renderSlots() {
+  $('slots').innerHTML = S.slots.map((id, k) => id
+    ? `<button class="slot full" data-act="rm" data-k="${k}" aria-label="${esc(ING[id].ad)} çıkar">${ART.ing(id)}<span>${esc(ING[id].ad)}</span><b class="x">✕</b></button>`
+    : `<div class="slot empty"><span>${k < 2 ? 'Malzeme ' + (k + 1) : 'İsteğe bağlı'}</span></div>`).join('');
+  const ids = S.slots.filter(Boolean);
+  const kv = { s: 0, y: 0, c: 0, g: 0, k: 0, r: 0, x: 0 }; let unk = false;
+  ids.forEach(id => { knownTraits(id).forEach(([a, v]) => kv[a] += v); if (knownCount(id) < traitsOf(id).length) unk = true; });
+  const parts = AX.filter(a => kv[a]).map(a => `<span class="tc" style="--c:${traitColor(a, kv[a])}">${traitIcon(a, kv[a])}${Math.abs(kv[a])} ${traitName(a, kv[a])}</span>`).join('');
+  $('pred').innerHTML = ids.length ? `<span class="muted">Bildiklerine göre:</span> ${parts || '<span class="muted">—</span>'}${unk ? ' <span class="tc qm">+ ?</span>' : ''}` : '<span class="muted">2–4 malzeme koy, sonra karıştır.</span>';
+  const b = $('brewBtn'); b.textContent = '⚗️ ' + TOOL[S.tool].fiil; b.disabled = ids.length < 2 || busy;
+}
+function setLiq(col) { document.querySelectorAll('#stage .liq, #stage .drip').forEach(e => e.style.fill = col); const st = $('stage'); if (st) st.style.setProperty('--liq', col); }
+function updateStage(full) {
+  if (!$('stage')) return;
+  if (full) { $('appWrap').innerHTML = ART.apparatus[S.tool]; $('stage').dataset.tool = S.tool; $('toolDesc').textContent = TOOL[S.tool].d; renderIngs(); }
+  renderSlots();
+  const ids = S.slots.filter(Boolean); setLiq(liqColor(vec(ids), !ids.length));
+  $('stage').classList.toggle('busy', ids.length > 0);
+}
+
+VIEWS.kitap = () => {
+  const disc = Object.keys(S.book).length;
+  const tabs = [['tarif', `Tarifler <small>${disc}/${PRODS.length}</small>`], ['malz', 'Malzemeler'], ...(S.masa.length ? [['masa', `Masadan <small>${S.masa.length}</small>`]] : [])]
+    .map(([k, v]) => `<button class="chip ${bookTab === k ? 'on' : ''}" data-act="btab" data-id="${k}">${v}</button>`).join('');
+  let body = '';
+  if (bookTab === 'tarif') {
+    const tf = [['hepsi', 'Tümü'], ...TOOLS.map(t => [t.id, t.ad])].map(([k, v]) => `<button class="chip sm ${bookTool === k ? 'on' : ''}" data-act="btool" data-id="${k}">${v}</button>`).join('');
+    body = `<div class="bookbar"><input class="in" id="bq" placeholder="Tariflerde ara…" value="${esc(q)}" aria-label="Tariflerde ara"><div class="chips">${tf}</div></div>
+      <div class="bookact"><button class="btn sm" data-act="selall">☑ Bulunanların hepsini seç</button><button class="btn sm" data-act="claudeAll">📋 Claude için kopyala</button><span class="muted small">Seçtiğin tarifleri Zar Masası'na gönderebilirsin. "Claude için kopyala" seçili tarifleri (seçim yoksa hepsini) DnD sohbetine yapıştırılacak metin olarak kopyalar.</span></div>
+      <div class="recipes" id="recipes">${recipeCards()}</div>`;
+  } else if (bookTab === 'malz') {
+    body = `<p class="muted">Bir malzemeyi kullandıkça özelliklerini öğrenirsin: 1., 3. ve 6. kullanımda birer özellik açılır. Zıt özellikler birbirini götürür.</p>
+      <div class="legend">${['s', 'y', 'c', 'g'].map(a => `<span><b style="color:${AXIS[a].posC}">${AXIS[a].posI} ${AXIS[a].pos}</b> ↔ <b style="color:${AXIS[a].negC}">${AXIS[a].negI} ${AXIS[a].neg}</b></span>`).join('')}
+      ${['k', 'r', 'x'].map(a => `<span><b style="color:${AXIS[a].posC}">${AXIS[a].posI} ${AXIS[a].pos}</b></span>`).join('')}</div>
+      <div class="mlist">${INGS.map(i => {
+        const open = S.un[i.id], kn = knownTraits(i.id), all = traitsOf(i.id);
+        return `<article class="mcard ${open ? '' : 'locked'}">${ART.ing(i.id)}<div><h4>${esc(i.ad)} <small>${KAT[i.kat]}</small></h4><p class="small muted">${esc(i.d)}</p>
+          <div class="tcs">${open ? kn.map(([a, v]) => `<span class="tc" style="--c:${traitColor(a, v)}">${traitIcon(a, v)} ${traitName(a, v)} ${Math.abs(v)}</span>`).join('') + '<span class="tc qm">?</span>'.repeat(all.length - kn.length) : '<span class="muted small">🔒 Pazar\'da ya da sipariş ödülü olarak açılır</span>'}</div>
+          ${open ? `<p class="small muted">${S.uses[i.id] || 0} kez kullanıldı</p>` : ''}</div></article>`;
+      }).join('')}</div>`;
+  } else {
+    body = `<p class="muted">Zar Masası'ndan aldığın tarifler (yalnızca okumak için).</p><div class="recipes">${S.masa.map((r, k) => `<article class="rcard masa"><div class="rhead"><div class="ric">📜</div><div><h4>${esc(r.ad)}</h4><p class="small muted">${esc(r.tur || '')}${r.durum ? ' · ' + esc(r.durum) : ''}</p></div><button class="btn sm ghost" data-act="masadel" data-k="${k}" aria-label="Sil">✕</button></div>
+      ${r.mal ? `<p><b>Malzemeler:</b> ${esc(r.mal)}</p>` : ''}${r.sonuc ? `<p><b>Etki:</b> ${esc(r.sonuc)}</p>` : ''}${r.zar ? `<p class="small muted">🎲 ${esc(r.zar)}</p>` : ''}${r.not ? `<p class="small muted">${esc(r.not)}</p>` : ''}</article>`).join('')}</div>`;
+  }
+  return `<section class="kitap"><div class="ptitle"><h2>📖 Tarif Kitabı</h2><div class="chips">${tabs}</div></div>${body}</section>${sendBar()}`;
+};
+function recipeCards() {
+  const qq = trLower(q);
+  const ps = PRODS.filter(p => (bookTool === 'hepsi' || p.al === bookTool) && (!qq || (S.book[p.id] && trLower(p.ad + ' ' + p.tur + ' ' + p.e).includes(qq))));
+  const out = []; let lockedN = 0;
+  for (const p of ps) {
+    const b = S.book[p.id];
+    if (!toolOpen(p.al) && !b) { lockedN++; continue; }
+    if (b) {
+      out.push(`<article class="rcard ${sel.has(p.id) ? 'sel' : ''}" id="r-${p.id}">
+        <div class="rhead"><label class="pick" title="Zar Masası'na göndermek için seç"><input type="checkbox" data-act="sel" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}><span></span></label>
+          ${ART.prod(p.id, 'ric')}<div><h4>${esc(p.ad)} <span class="q">${starsH(b.q + 1, 3)}</span></h4><p class="small muted">${p.tur} · ${TOOL[p.al].ad} · ${ZORLUK[p.tier]} (DC ${DC[p.tier]})</p></div></div>
+        <p class="eff">${esc(fx(p.e, b.q))}</p>
+        <p class="small"><b>Malzemeler:</b> ${esc(comboTxt(b.best.split('+')))}${b.combos.length > 1 ? ` <span class="muted">(+${b.combos.length - 1} başka karışım)</span>` : ''}</p>
+        <p class="small muted">${b.n} kez yapıldı · ${esc(yieldTxt(b))} · ${new Date(b.t).toLocaleDateString('tr-TR')} tarihinde keşfedildi</p>
+        <div class="rbtns"><button class="btn sm" data-act="redo" data-id="${p.id}">⚗️ Tekrar yap</button><button class="btn sm" data-act="send1" data-id="${p.id}">🎲 Zar Masası'na</button><button class="btn sm" data-act="claude1" data-id="${p.id}">📋 Claude</button></div></article>`);
+    } else {
+      out.push(`<article class="rcard unk" id="r-${p.id}"><div class="rhead"><div class="ric qmark">?</div><div><h4>??? <span class="small muted">${p.tur}</span></h4><p class="small muted">${TOOL[p.al].ad} · ${ZORLUK[p.tier]}</p></div></div>
+        <p class="small ist">“${esc(p.ist)}”</p>${hintsHTML(p)}</article>`);
+    }
+  }
+  if (lockedN) out.push(`<article class="rcard unk lockedcard"><div class="rhead"><div class="ric qmark">🔒</div><div><h4>${lockedN} gizli tarif daha</h4><p class="small muted">Henüz açılmamış aletlerle yapılır. Ustalığın arttıkça açılır.</p></div></div></article>`);
+  return out.join('') || '<p class="muted">Aramana uyan tarif yok.</p>';
+}
+function sendBar() {
+  if (tab !== 'kitap' || !sel.size) return '';
+  return `<div class="sendbar"><span><b>${sel.size}</b> tarif seçili</span><button class="btn ghost sm" data-act="selnone">Temizle</button><button class="btn sm" data-act="claudeAll" title="Claude için kopyala">📋 Claude</button><button class="btn gold" data-act="send">🎲 Zar Masası'na</button></div>`;
+}
+
+VIEWS.siparis = () => {
+  const L = S.orders.list;
+  const cards = L.map((o, k) => {
+    const p = PROD[o.pid], b = S.book[p.id], have = shelfCount(p.id, o.minQ);
+    return `<article class="ocard ${o.done ? 'done' : ''}">
+      <div class="ohead"><div class="avatar">${esc(o.cust[0])}</div><div><h4>${esc(o.cust)}</h4><p class="ist">“${esc(p.ist)}”</p></div></div>
+      <div class="owant">${b ? ART.prod(p.id, 'ric') : '<div class="ric qmark">?</div>'}<div><b>${b ? esc(p.ad) : 'Bilinmeyen tarif'}</b><p class="small muted">${p.tur} · ${TOOL[p.al].ad}${toolOpen(p.al) ? '' : ' 🔒'} · ${ZORLUK[p.tier]}${o.minQ ? ' · <b class="q">en az ★★</b>' : ''}</p></div></div>
+      <p class="reward">🪙 ${o.gold} · ✨ ${o.xp} XP${o.ing ? ` · 🎁 ${ART.ing(o.ing, 'mini')} <b>${esc(ING[o.ing].ad)}</b>` : ''}</p>
+      ${o.done ? '<p class="okmsg">✔ Teslim edildi</p>' : `<div class="rbtns">${have ? `<button class="btn gold" data-act="deliver" data-k="${k}">Teslim et <small>(rafta ${have})</small></button>` : `<span class="muted small">Rafında yok.</span>`}
+        ${b ? `<button class="btn sm" data-act="redo" data-id="${p.id}">⚗️ Yap</button>` : `<button class="btn sm" data-act="hint" data-id="${p.id}">🔎 İpuçları</button>`}</div>`}
+    </article>`;
+  }).join('');
+  return `<section class="siparis"><div class="ptitle"><h2>📜 Günün siparişleri</h2><span class="muted small">Yeni siparişler: ${untilMidnight()} sonra</span></div>
+    <p class="muted">Müşteriler kapıda. İstediklerini yap, raftan teslim et; altın, XP ve bazen yeni malzeme kazan.</p>
+    <div class="orders">${cards}</div></section>`;
+};
+
+VIEWS.pazar = () => {
+  const L = lvN();
+  const shelf = PRODS.filter(p => shelfCount(p.id)).map(p => {
+    const a = S.shelf[p.id];
+    return `<div class="shelfitem">${ART.prod(p.id, 'ric')}<div class="si"><b>${esc(p.ad)}</b><span class="small muted">${a.map((n, qq) => n ? `${stars(qq + 1)} ×${n}` : '').filter(Boolean).join(' · ')}</span></div>
+      <button class="btn sm" data-act="sell" data-id="${p.id}">Sat 🪙${price(p, a.findIndex(n => n > 0))}</button></div>`;
+  }).join('');
+  const locked = INGS.filter(i => !S.un[i.id]).sort((a, b) => (a.lv || 0) - (b.lv || 0) || a.fiyat - b.fiyat);
+  const buy = locked.map(i => {
+    const ok = (i.lv || 1) <= L;
+    return `<article class="buycard ${ok ? '' : 'locked'}">${ART.ing(i.id)}<div><h4>${esc(i.ad)} <small>${KAT[i.kat]}</small></h4><p class="small muted">${esc(i.d)}</p></div>
+      ${ok ? `<button class="btn ${S.gold >= i.fiyat ? 'gold' : ''}" data-act="buy" data-id="${i.id}" ${S.gold >= i.fiyat ? '' : 'disabled'}>🪙 ${i.fiyat}</button>` : `<span class="small muted">🔒 ${LEVELS[(i.lv || 1) - 1].ad}</span>`}</article>`;
+  }).join('');
+  return `<section class="pazar"><div class="ptitle"><h2>🧺 Pazar</h2><span class="goldbig">🪙 ${S.gold}</span></div>
+    <h3>Rafın</h3><div class="shelf">${shelf || '<p class="muted">Rafın boş. Yaptığın her ürün buraya gelir; siparişlere teslim edebilir ya da satabilirsin.</p>'}</div>
+    <h3>Malzeme satın al</h3><p class="muted small">Bir kez alınan malzeme kalıcı olarak açılır, istediğin kadar kullanabilirsin.</p>
+    <div class="buy">${buy || '<p class="muted">Bütün malzemeler açık. Tebrikler, usta!</p>'}</div></section>`;
+};
+const price = (p, qq) => 4 + p.tier * 6 + Math.max(0, qq) * 4;
+
+VIEWS.ayar = () => `<section class="ayar"><div class="ptitle"><h2>⚙ Ayarlar</h2></div>
+  <div class="card"><h3>🌍 Evren</h3><p class="small">Şu an: <b>${EV.ic} ${esc(EV.ad)}</b><br><span class="muted">Bu evrende yapılanlar: ${esc(EV.turler.join(', '))}</span></p><button class="btn" data-act="evren">Evren değiştir</button></div>
+  <div class="card"><h3>Nasıl oynanır?</h3><button class="btn" data-act="help">📘 Kuralları göster</button></div>
+  <div class="card"><h3>Ses</h3><button class="btn" data-act="ses">${S.ses ? '🔊 Ses açık — kapat' : '🔇 Ses kapalı — aç'}</button></div>
+  <div class="card"><h3>📥 Zar Masası'ndan tarif al</h3><p class="muted small">Zar Masası → ⚗️ Tarifler → <b>"Simya'ya aktar"</b> düğmesinin verdiği kodu buraya yapıştır.</p>
+    <textarea id="masaIn" class="in code" rows="4" placeholder='{"app":"simya-bulmacasi","tur":"tarifler", …}'></textarea>
+    <div class="rbtns"><button class="btn" data-act="pasteMasa">📋 Panodan yapıştır</button><button class="btn gold" data-act="importMasa">Al</button></div></div>
+  <div class="card"><h3>Yedek</h3><p class="muted small">İlerlemeni dosyaya kaydet; telefona/bilgisayara taşı.</p>
+    <div class="rbtns"><button class="btn" data-act="backup">⬇ Yedek indir</button><button class="btn" data-act="restore">⬆ Yedek yükle</button></div></div>
+  <div class="card"><h3>İstatistik</h3><p class="small">Deneme: <b>${S.att}</b> · Başarılı: <b>${S.st.brew - S.st.mud - S.st.boom}</b> · Çamur: <b>${S.st.mud}</b> · Patlama: <b>${S.st.boom}</b> · ${esc(EV.ks)}: <b>${S.st.ks || 0}</b> · Teslim edilen sipariş: <b>${S.st.ord}</b> · Keşfedilen tarif: <b>${Object.keys(S.book).length}/${PRODS.length}</b></p></div>
+  <div class="card danger"><h3>Sıfırla</h3><button class="btn" data-act="reset">🗑 Bu evrendeki ilerlemeyi sıfırla</button></div></section>`;
+
+/* ---------- Karıştırma ---------- */
+function spawn(kind, n) {
+  const fxl = $('fx'); if (!fxl) return;
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('i'); s.className = kind;
+    s.style.left = (30 + Math.random() * 40) + '%'; s.style.top = (25 + Math.random() * 30) + '%';
+    s.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px'); s.style.setProperty('--dy', (-60 - Math.random() * 120) + 'px');
+    s.style.animationDelay = (Math.random() * .25) + 's'; fxl.append(s); setTimeout(() => s.remove(), 1800);
+  }
+}
+async function brew() {
+  const ids = S.slots.filter(Boolean); if (ids.length < 2 || busy) return;
+  busy = true; $('brewBtn').disabled = true;
+  const st = $('stage'); if (matchMedia('(max-width: 760px)').matches) st.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const res = resolve(S.tool, ids), dur = S.tool === 'kadeh' ? 2800 : 2100;
+  // öğrenme
+  const before = Object.fromEntries(ids.map(id => [id, knownCount(id)]));
+  [...new Set(ids)].forEach(id => S.uses[id] = (S.uses[id] || 0) + 1);
+  const learned = []; [...new Set(ids)].forEach(id => { const k = knownCount(id); traitsOf(id).slice(before[id], k).forEach(([a, v]) => learned.push([id, a, v])); });
+  S.att++; S.st.brew++;
+  st.classList.remove('ok', 'mud', 'boom'); st.classList.add('brewing'); SES.brew(S.tool, dur / 1000);
+  const fin = res.type === 'ok' ? res.p.renk : res.type === 'mud' ? '#5d4c38' : '#2b2622';
+  setTimeout(() => setLiq(ART.mix(liqColor(res.v), '#ffffff', .25)), dur * .3);
+  setTimeout(() => setLiq(fin), dur * .7);
+  await sleep(dur);
+  st.classList.remove('brewing');
+  let isNew = false;
+  if (res.type === 'ok') {
+    const y = rollYield(res.q); res.q0 = res.q; res.q = y.q; res.n = y.n; res.ks = y.ks;
+    const p = res.p, key = [...ids].sort().join('+'); let b = S.book[p.id];
+    if (!b) { isNew = true; b = S.book[p.id] = { t: Date.now(), n: 0, q: res.q, best: key, combos: [] }; S.gold += p.tier * 10; addXP(15 + p.tier * 25); }
+    b.top = (b.top ?? b.n) + res.n; b.ad = Math.max(b.ad || 1, res.n); b.son = res.n; if (res.ks) { b.ks = (b.ks || 0) + 1; S.st.ks = (S.st.ks || 0) + 1; }
+    b.n++; if (res.q > b.q) { b.q = res.q; b.best = key; } if (!b.combos.includes(key)) { b.combos.push(key); if (b.combos.length > 8) b.combos.shift(); }
+    (S.shelf[p.id] = S.shelf[p.id] || [0, 0, 0])[res.q] += res.n;
+    addXP(3 + res.q + (res.ks ? 10 : 0));
+    st.classList.add('ok'); spawn('spark', isNew || res.ks ? 26 : 14 + res.n * 2); isNew || res.ks ? SES.discover() : SES.success(res.q);
+  } else if (res.type === 'mud') { S.st.mud++; addXP(1); st.classList.add('mud'); spawn('glop', 6); SES.mud(); }
+  else { S.st.boom++; addXP(1); st.classList.add('boom'); spawn('smoke', 12); spawn('spark', 10); SES.boom(); document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
+  save(); renderTop();
+  await sleep(res.type === 'boom' ? 900 : 650);
+  showResult(res, isNew, learned, ids);
+  st.classList.remove('ok', 'mud', 'boom');
+  busy = false; renderSlots(); renderIngs();
+}
+function showResult(res, isNew, learned, ids) {
+  const lrn = learned.length ? `<div class="learn">🧠 Yeni öğrendin: ${learned.map(([id, a, v]) => `<b>${esc(ING[id].ad)}</b> → <span class="tc" style="--c:${traitColor(a, v)}">${traitIcon(a, v)} ${traitName(a, v)} ${Math.abs(v)}</span>`).join(' · ')}</div>` : '';
+  const used = `<p class="small muted">${esc(TOOL[S.tool].ad)}: ${esc(comboTxt(ids))}</p>`;
+  let h;
+  if (res.type === 'ok') {
+    const p = res.p;
+    h = `<div class="res ok">${isNew ? '<div class="ribbon">✨ Yeni keşif! Tarif kitabına yazıldı</div>' : ''}
+      ${res.ks ? `<div class="ribbon ks">🌟 ${esc(EV.ks)}! Kusursuz arıtma: ${res.q > res.q0 ? '+1 kalite, ' : ''}ekstra adet</div>` : ''}
+      <div class="rbig">${ART.prod(p.id, 'big')}${res.n > 1 ? `<b class="adetb">×${res.n}</b>` : ''}</div><h2>${esc(p.ad)}</h2><p class="q big">${starsH(res.q + 1, 3)}</p>
+      <p class="adet">${res.n} adet ${res.n >= 4 ? '— çok nadir bir verim!' : res.n === 3 ? '— bereketli bir arıtma!' : res.n === 2 ? '— güzel verim' : ''} <span class="muted small">(rafa eklendi)</span></p>
+      <p class="small muted">${p.tur} · ${ZORLUK[p.tier]} · ${esc(EV.zar)} DC ${DC[p.tier]}</p>
+      <p class="eff">${esc(fx(p.e, res.q))}</p>${used}${lrn}
+      <details><summary>Okuma (karışımın özellikleri)</summary>${readingHTML(res.v)}</details>
+      <div class="rbtns center"><button class="btn gold" data-close>Devam</button>${isNew ? `<button class="btn" data-act="send1" data-id="${p.id}">🎲 Zar Masası'na</button>` : ''}</div></div>`;
+  } else if (res.type === 'mud') {
+    let near = '';
+    if (res.near) {
+      const n = res.near, nm = esc(prodLabel(n.p));
+      near = n.kind === 'noise' ? `<p class="near">🤏 Neredeyse <b>${nm}</b> oluyordu, ama karışımda fazla <b>${n.axes.map(a => traitName(a, res.v[a])).join(', ')}</b> vardı. İstenmeyen özellikler 2'yi geçmemeli.</p>`
+        : `<p class="near">🤏 <b>${nm.charAt(0).toLocaleUpperCase('tr') + nm.slice(1)}</b> oluşmaya çok yakındı; biraz daha <b>${n.axes.map(([a, v]) => traitName(a, v)).join(', ')}</b> gerekiyordu.</p>`;
+    }
+    h = `<div class="res mud"><div class="rbig">${ART.prod('camur', 'big')}</div><h2>Çamur!</h2><p class="muted">Karışım hiçbir tarife uymadı ve kazanın dibinde koyu bir bulamaç kaldı.</p>${near}${used}${lrn}
+      <h4>Okuma</h4>${readingHTML(res.v)}<div class="rbtns center"><button class="btn gold" data-close>Tekrar dene</button></div></div>`;
+  } else {
+    h = `<div class="res boom"><div class="rbig">${ART.prod('boom', 'big')}</div><h2>PATLAMA!</h2><p>Kararsızlık <b>${res.v.x}</b> oldu ve karışım suratında patladı. Kaşların biraz yandı ama yaşıyorsun.</p>
+      <p class="near">⚠ Kararsız malzemeler toplamda 3'e ulaşınca karışım patlar.</p>${used}${lrn}
+      <h4>Okuma</h4>${readingHTML(res.v)}<div class="rbtns center"><button class="btn gold" data-close>Toparlan</button></div></div>`;
+  }
+  openModal(h, 'resm');
+}
+
+/* ---------- Zar Masası bağlantısı ---------- */
+const TOOL_YAP = { kazan: 'Kazanda kaynatılır', havan: 'Havanda dövülür', damitici: 'Damıtıcıda damıtılır', kadeh: 'Ay Kadehi\'nde ay ışığında bekletilir' };
+const toolYap = al => EV.klasik ? TOOL_YAP[al] : `${TOOL[al].ad} (${TOOL[al].fiil})`;
+function zmRecipe(pid) {
+  const p = PROD[pid], b = S.book[pid], others = b.combos.filter(c => c !== b.best).slice(0, 3).map(c => comboTxt(c.split('+')));
+  return { ad: p.ad, tur: p.zm || zmTur(p), mal: comboTxt(b.best.split('+')).replace(/ \+ /g, ', ') + ' — ' + toolYap(p.al),
+    sonuc: p.tur + ': ' + fx(p.e, b.q), zar: `${EV.zar} DC ${DC[p.tier]} · Adet: ${yieldRule()}`, durum: b.n >= 5 ? 'Ustalaşıldı' : 'Öğrenildi', kaynak: 'Simya Bulmacası',
+    not: `Zorluk: ${ZORLUK[p.tier]} · En iyi kalite ${stars(b.q + 1, 3)} · ${b.n} kez yapıldı · Verim: ${yieldTxt(b)}` + (EV.klasik ? '' : ` · Evren: ${EV.ad}`) + (others.length ? ` · Başka karışımlar: ${others.join('; ')}` : '') };
+}
+/* DnD sohbetine yapıştırmak için düz metin */
+function claudeText(pids) {
+  const L = pids.filter(id => S.book[id]).map((id, n) => {
+    const p = PROD[id], b = S.book[id];
+    return `${n + 1}) ${p.ad} — ${p.tur}, kalite ${stars(b.q + 1, 3)} (${b.q + 1}/3)\n   Etki: ${fx(p.e, b.q)}\n   Malzemeler: ${comboTxt(b.best.split('+'))} — ${toolYap(p.al)}\n   Verim: ${yieldTxt(b)}\n   Yapım zarı: ${EV.zar} DC ${DC[p.tier]} (${ZORLUK[p.tier]})`;
+  });
+  return `⚗️ Simya Bulmacası tariflerim\nEvren: ${EV.ad}\n\n${L.join('\n\n')}\n\nAdet kuralı: ${yieldRule()}.\n(Bu tarifleri karakterim biliyor. Etkiyi DnD kurallarına göre uygula; zar başarısızsa karışım bozulur.)`;
+}
+function copyClaude(pids) {
+  pids = pids.filter(id => S.book[id]); if (!pids.length) { toast('Henüz bulunmuş tarif yok'); return; }
+  const t = claudeText(pids);
+  openModal(`<h2>📋 Claude için</h2><p class="muted small"><b>${pids.length}</b> tarif · ${EV.ic} ${esc(EV.ad)}. Bu metni DnD sohbetine yapıştır.</p>
+    <textarea class="in code" id="claudeOut" rows="10" readonly></textarea>
+    <div class="rbtns"><button class="btn gold" data-act="copyClaudeBox">📋 Kopyala</button><button class="btn ghost" data-close>Kapat</button></div>`, 'sendm');
+  $('claudeOut').value = t;
+  copyText(t, `📋 ${pids.length} tarif kopyalandı. DnD sohbetine yapıştır.`);
+}
+function zmCode(pids, kamp) {
+  const o = { app: 'zar-masasi', tur: 'tarifler', v: 1 }; if (kamp) o.kampanya = kamp; o.recipes = pids.map(zmRecipe);
+  return JSON.stringify(o);
+}
+function openSend(pids) {
+  pids = pids.filter(id => S.book[id]); if (!pids.length) { toast('Önce en az bir bulunmuş tarif seç'); return; }
+  openModal(`<h2>🎲 Zar Masası'na gönder</h2><p><b>${pids.length}</b> tarif: ${pids.map(id => esc(PROD[id].ad)).join(', ')}</p>
+    <label class="lbl">Kampanya adı <span class="muted small">(isteğe bağlı — boş bırakırsan Zar Masası'nda açık olan kampanyaya eklenir)</span>
+      <input class="in" id="kampIn" value="${esc(S.kamp)}" placeholder="Örn. Ejderha Mezarı"></label>
+    <textarea class="in code" id="codeOut" rows="5" readonly></textarea>
+    <div class="rbtns"><button class="btn gold" data-act="copyCode">📋 Kodu kopyala</button><button class="btn" data-act="claudeSel" data-ids="${pids.join(',')}">📋 Claude için kopyala</button><button class="btn ghost" data-close>Kapat</button></div>
+    <ol class="steps"><li>Zar Masası'nı aç → <b>⚗️ Tarifler</b> sekmesi.</li><li><b>"📥 Simya'dan al"</b> düğmesine bas. (Ya da üstteki <b>Yedek</b> düğmesi → <b>Claude'dan aktar</b> kutusuna yapıştır.)</li><li>Tarifler eklenir. <b>Mevcut tariflerin silinmez</b>; aynı adlı tarif güncellenir.</li></ol>`, 'sendm');
+  const upd = () => { $('codeOut').value = zmCode(pids, $('kampIn').value.trim()); };
+  $('kampIn').addEventListener('input', () => { S.kamp = $('kampIn').value.trim(); save(); upd(); }); upd();
+}
+async function copyText(t, msg) {
+  try { await navigator.clipboard.writeText(t); toast(msg || '📋 Kopyalandı'); return true; }
+  catch { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { } ta.remove(); toast(ok ? (msg || '📋 Kopyalandı') : 'Kopyalanamadı; kutudaki metni elle seçip kopyala', ok ? '' : 'bad'); return ok; }
+}
+function parseLoose(t) { t = String(t || '').trim(); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('json yok'); return JSON.parse(t.slice(a, b + 1)); }
+function importMasa(t) {
+  let o; try { o = parseLoose(t); } catch { toast('Kod okunamadı. Kodun tamamını kopyaladığından emin ol.', 'bad'); return; }
+  let list = Array.isArray(o.recipes) ? o.recipes : o.kampanya && Array.isArray(o.kampanya.recipes) ? o.kampanya.recipes : null;
+  if (!list) { toast('Bu kodda tarif bulunamadı', 'bad'); return; }
+  list = list.filter(r => r && typeof r === 'object' && String(r.ad || '').trim());
+  const fromUs = list.filter(r => r.kaynak === 'Simya Bulmacası').length;
+  list = list.filter(r => r.kaynak !== 'Simya Bulmacası');
+  let add = 0, upd = 0;
+  list.forEach(r => {
+    const x = {}; ['ad', 'tur', 'mal', 'sonuc', 'zar', 'durum', 'kaynak', 'not'].forEach(k => x[k] = Array.isArray(r[k]) ? r[k].join(', ') : String(r[k] ?? ''));
+    const i = S.masa.findIndex(m => trLower(m.ad) === trLower(x.ad)); if (i >= 0) { S.masa[i] = x; upd++; } else { S.masa.push(x); add++; }
+  });
+  save();
+  if (!add && !upd) { toast(fromUs ? 'Bu tariflerin hepsi zaten Simya\'dan gelmiş; kitabında var.' : 'Eklenecek tarif yok'); return; }
+  toast(`📜 ${add} tarif eklendi${upd ? ', ' + upd + ' güncellendi' : ''}. Kitap → Masadan`, 'good');
+  bookTab = 'masa'; go('kitap');
+}
+
+/* ---------- Eylemler ---------- */
+const ACT = {
+  tab: el => { SES.tap(); go(el.dataset.t); },
+  tool: el => { if (busy) return; S.tool = el.dataset.id; save(); SES.tap(); document.querySelectorAll('.tool').forEach(b => { b.classList.toggle('on', b.dataset.id === S.tool); b.setAttribute('aria-pressed', b.dataset.id === S.tool); }); updateStage(true); },
+  cat: el => { cat = el.dataset.id; document.querySelectorAll('.shelfhead .chip').forEach(b => b.classList.toggle('on', b.dataset.id === cat)); renderIngs(); },
+  add: el => {
+    if (busy) return; const k = S.slots.indexOf(null);
+    if (k < 0) { toast('Karışım dolu (en fazla 4). Çıkarmak için bir malzemeye dokun.'); return; }
+    S.slots[k] = el.dataset.id; save(); SES.plop(); updateStage();
+    const st = $('stage'); st.classList.remove('plop'); void st.offsetWidth; st.classList.add('plop');
+  },
+  rm: el => { if (busy) return; S.slots[+el.dataset.k] = null; S.slots = [...S.slots.filter(Boolean), null, null, null, null].slice(0, 4); save(); SES.remove(); updateStage(); },
+  clear: () => { if (busy) return; S.slots = [null, null, null, null]; save(); SES.remove(); updateStage(); },
+  brew: () => brew(),
+  btab: el => { bookTab = el.dataset.id; render(); },
+  btool: el => { bookTool = el.dataset.id; render(); },
+  sel: el => { const id = el.dataset.id; el.checked ? sel.add(id) : sel.delete(id); el.closest('.rcard').classList.toggle('sel', el.checked); refreshSendBar(); },
+  selall: () => { Object.keys(S.book).forEach(id => sel.add(id)); render(); },
+  selnone: () => { sel.clear(); render(); },
+  send: () => openSend([...sel]),
+  send1: el => openSend([el.dataset.id]),
+  copyCode: () => copyText($('codeOut').value, '📋 Kod kopyalandı. Zar Masası → Tarifler → "Simya\'dan al"'),
+  claudeAll: () => copyClaude(sel.size ? [...sel] : Object.keys(S.book)),
+  claudeSel: el => copyClaude(el.dataset.ids.split(',')),
+  claude1: el => copyClaude([el.dataset.id]),
+  copyClaudeBox: () => copyText($('claudeOut').value, '📋 Kopyalandı. DnD sohbetine yapıştır.'),
+  evren: () => openEvren(),
+  evsec: el => switchEvren(el.dataset.id),
+  redo: el => {
+    const p = PROD[el.dataset.id], b = S.book[p.id]; if (!b) return;
+    const ids = b.best.split('+'); if (!toolOpen(p.al)) return;
+    S.tool = p.al; S.slots = [...ids, null, null, null, null].slice(0, 4); save(); closeModalIfOpen(); go('atolye');
+  },
+  hint: el => { bookTab = 'tarif'; bookTool = 'hepsi'; q = ''; go('kitap'); const c = $('r-' + el.dataset.id); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } },
+  deliver: el => {
+    const o = S.orders.list[+el.dataset.k]; if (!o || o.done) return;
+    const a = S.shelf[o.pid] || [0, 0, 0], qq = [0, 1, 2].find(x => x >= o.minQ && a[x] > 0); if (qq == null) return;
+    a[qq]--; o.done = true; S.gold += o.gold; S.st.ord++; addXP(o.xp);
+    let gift = '';
+    if (o.ing) { if (!S.un[o.ing]) { S.un[o.ing] = 1; gift = ` · 🎁 Yeni malzeme: <b>${esc(ING[o.ing].ad)}</b>`; } else { S.gold += 30; gift = ' · 🪙 +30 (malzeme zaten vardı)'; } }
+    save(); SES.coin(); if (o.ing) setTimeout(() => SES.unlock(), 250);
+    toast(`✔ ${esc(o.cust)} memnun kaldı! 🪙 +${o.gold}${gift}`, 'good'); render(); renderTop();
+  },
+  sell: el => { const p = PROD[el.dataset.id], a = S.shelf[p.id]; const qq = a.findIndex(n => n > 0); if (qq < 0) return; a[qq]--; const pr = price(p, qq); S.gold += pr; S.st.sold++; save(); SES.coin(); toast(`🪙 +${pr} · ${esc(p.ad)} satıldı`); render(); renderTop(); },
+  buy: el => { const i = ING[el.dataset.id]; if (S.gold < i.fiyat || S.un[i.id]) return; S.gold -= i.fiyat; S.un[i.id] = 1; save(); SES.unlock(); toast(`🧺 ${esc(i.ad)} artık atölyende!`, 'good'); render(); renderTop(); },
+  ses: () => { S.ses = !S.ses; SES.set(S.ses); save(); renderTop(); if (tab === 'ayar') render(); },
+  help: () => showHelp(),
+  pasteMasa: async () => { try { const t = await navigator.clipboard.readText(); if (t) { $('masaIn').value = t; toast('📋 Yapıştırıldı'); } } catch { toast('Panoya erişilemedi; kutuya basılı tutup Yapıştır de'); $('masaIn').focus(); } },
+  importMasa: () => { const t = $('masaIn').value; if (!t.trim()) { toast('Önce kodu yapıştır'); $('masaIn').focus(); return; } importMasa(t); },
+  masadel: el => { S.masa.splice(+el.dataset.k, 1); save(); if (!S.masa.length) bookTab = 'tarif'; render(); },
+  backup: () => {
+    save(); const ev = {};
+    EVRENLER.forEach(e => { if (e.id === 'klasik') return; let r = null; try { r = localStorage.getItem(keyOf(e.id)); } catch { } const s = parseState(r); if (s) ev[e.id] = s; });
+    const kl = EV.klasik ? S : parseState(localStorage.getItem(KEY)) || fresh();
+    const json = JSON.stringify({ app: 'simya-bulmacasi', v: 1, at: new Date().toISOString(), data: kl, evren: EV.id, evrenler: ev });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = 'simya-yedek-' + today() + '.json'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); toast('⬇ Yedek indirildi');
+  },
+  restore: () => $('fileIn').click(),
+  reset: () => { if (!confirm(`"${EV.ad}" evrenindeki bütün ilerleme silinsin mi? Bu geri alınamaz. Diğer evrenler etkilenmez.\n\n(İstersen önce "Yedek indir".)`)) return; const ses = S.ses; S = fresh(); S.ses = ses; S.hosgeldin = true; save(); sel.clear(); go('atolye'); toast('Yeni bir başlangıç!'); }
+};
+function closeModalIfOpen() { if (!$('modal').hidden) { $('modal').classList.remove('on'); $('modal').hidden = true; $('mbox').innerHTML = ''; } }
+function refreshSendBar() { const old = document.querySelector('.sendbar'); if (old) old.remove(); const h = sendBar(); if (h) $('view').insertAdjacentHTML('beforeend', h); }
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  if (el.tagName === 'INPUT') { ACT[el.dataset.act] && ACT[el.dataset.act](el, e); return; }
+  e.preventDefault(); SES.unlock(); const f = ACT[el.dataset.act]; if (f) f(el, e);
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'bq') { q = e.target.value; const r = $('recipes'); if (r) r.innerHTML = recipeCards(); }
+});
+$('fileIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text()); if (!o || o.app !== 'simya-bulmacasi' || !o.data || o.data.v !== 1) throw 0;
+    const ev = o.evrenler && typeof o.evrenler === 'object' ? Object.keys(o.evrenler).filter(id => EVREN[id] && o.evrenler[id] && o.evrenler[id].v === 1) : [];
+    if (!confirm('Yedek (' + new Date(o.at).toLocaleString('tr-TR') + ') yüklensin mi? Yedekteki evrenlerin ilerlemesi bu cihazdakinin yerine geçer.' + (ev.length ? `\n\nYedekte Klasik fantastik + ${ev.length} evren daha var.` : ''))) return;
+    localStorage.setItem(KEY, JSON.stringify(Object.assign(fresh(), o.data)));
+    ev.forEach(id => localStorage.setItem(keyOf(id), JSON.stringify(Object.assign(fresh(), o.evrenler[id]))));
+    S = load(); save(); sel.clear(); go('atolye'); toast('⬆ Yedek yüklendi', 'good');
+  } catch { toast('Bu dosya geçerli bir Simya Bulmacası yedeği değil', 'bad'); }
+});
+
+function showHelp() {
+  openModal(`<h2>📘 Nasıl oynanır?</h2><ol class="help">
+    <li><b>Alet seç</b> (${esc(TOOLS[0].ad)}, ${esc(TOOLS[1].ad)}…), <b>2–4 malzeme</b> koy, karıştır.</li>
+    <li>Her malzemenin <b>gizli özellikleri</b> var: Isıtıcı, Soğutucu, Şifalı, Zehirli, Uyarıcı, Yatıştırıcı, Işıltılı, Gölgeli, Sertleştirici, ${esc(AXIS.r.pos)}, Kararsız. Kullandıkça öğrenirsin.</li>
+    <li><b>Zıtlar birbirini götürür:</b> Isıtıcı ↔ Soğutucu, Şifalı ↔ Zehirli, Uyarıcı ↔ Yatıştırıcı, Işıltılı ↔ Gölgeli.</li>
+    <li>Her tarif belli özellikleri belli miktarda ister. <b>İstenmeyen özellikler 2'yi geçerse</b> karışım çamur olur.</li>
+    <li><b>Kararsızlık 3'e ulaşırsa patlar!</b></li>
+    <li>Başarılı bir karışımdan çoğu zaman <b>1 adet</b>, bazen 2–3, çok nadiren 4–5 adet çıkar. Kalite ve ustalık arttıkça bereket artar. Çok nadir <b>${esc(EV.ks)}</b> ise ekstra adet ve bir kalite artışı verir.</li>
+    <li>Kazanın <b>rengi</b> baskın özelliği gösterir. Karıştırdıktan sonraki <b>Okuma</b> tam değerleri verir.</li>
+    <li>Fazlası olan ve saf karışımlar daha <b>kaliteli</b> olur (★★★) — DnD etkisi de güçlenir.</li>
+    <li>Denedikçe 📖 Kitap'ta <b>ipuçları</b> açılır. 📜 Siparişleri teslim ederek altın, XP ve yeni malzeme kazan.</li>
+    <li>Bulduğun tarifleri <b>🎲 Zar Masası'na</b> gönderip kampanyanda kullanabilirsin. <b>📋 Claude için kopyala</b> ise DnD sohbetine yapıştırılacak metni verir.</li>
+    <li>Üstteki <b>${EV.ic} evren</b> düğmesiyle 25 evren arasında geçiş yapabilirsin. Her evrenin malzemeleri, tarifleri ve ilerlemesi ayrıdır.</li></ol>
+    <div class="rbtns center"><button class="btn gold" data-close>Başlayalım</button></div>`);
+}
+
+/* ---------- Evren seçimi ---------- */
+function evProgress(id) {
+  if (id === EV.id) return { n: Object.keys(S.book).length, lv: lvIdx() };
+  let r = null; try { r = localStorage.getItem(keyOf(id)); } catch { } const s = parseState(r);
+  if (!s) return null; let lv = 0; LEVELS.forEach((l, k) => { if (s.xp >= l.xp) lv = k; }); return { n: Object.keys(s.book || {}).length, lv };
+}
+function openEvren() {
+  if (busy) return;
+  const cards = EVRENLER.map(e => {
+    const pr = evProgress(e.id), turs = [...new Set(e.tr.split('|').map(x => x.split('/')[0]))];
+    return `<button class="evcard ${e.id === EV.id ? 'on' : ''}" data-act="evsec" data-id="${e.id}"><span class="evic">${e.ic}</span><span class="evtx"><b>${esc(e.ad)}</b>
+      <small>${esc(turs.slice(0, 4).join(' · '))}</small><small class="evpr">${pr ? `📖 ${pr.n}/${PRODS.length} tarif` : 'Yeni başlangıç'}</small></span></button>`;
+  }).join('');
+  openModal(`<h2>🌍 Evren seç</h2><p class="muted small">Kurallar aynı; malzemeler, tarifler, aletler ve müşteriler evrene göre değişir. <b>Her evrenin ilerlemesi ayrı saklanır</b>, geçiş yapınca hiçbir şey silinmez.</p>
+    <div class="evgrid">${cards}</div><div class="rbtns center"><button class="btn ghost" data-close>Kapat</button></div>`, 'evm');
+}
+function switchEvren(id) {
+  if (!EVREN[id] || busy) return;
+  if (id === EV.id) { closeModal(); return; }
+  save(); const ses = S.ses;
+  applyEvren(id); try { localStorage.setItem(EVKEY, id); } catch { }
+  S = load(); S.ses = ses; S.hosgeldin = true; save();
+  sel.clear(); cat = 'hepsi'; bookTab = 'tarif'; bookTool = 'hepsi'; q = '';
+  closeModalIfOpen(); ensureOrders(); go('atolye'); SES.unlock();
+  toast(`${EV.ic} ${esc(EV.ad)} evrenine geçtin`, 'good');
+}
+
+/* ---------- Başlat ---------- */
+document.body.insertAdjacentHTML('afterbegin', ART.sprite());
+SES.set(S.ses);
+ensureOrders(); go('atolye');
+if (!S.hosgeldin) { S.hosgeldin = true; save(); showHelp(); }
+setInterval(() => { if (S.orders && S.orders.day !== today()) { ensureOrders(); renderTop(); if (tab === 'siparis') render(); toast('📜 Yeni günün siparişleri geldi!'); } }, 60000);
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+window.SIMYA = { get S() { return S; }, get EV() { return EV; }, resolve, vec, PRODS, INGS, claudeText, zmRecipe };
