@@ -1,12 +1,12 @@
-// Simya Bulmacası — çevrimdışı çalışma (service worker)
+// Kumar Masası — çevrimdışı çalışma (service worker)
 // Uygulamayı güncellediğinde VERSION'ı artır ki telefonlar yeni dosyaları alsın.
-const VERSION = 'simya-v3';
-const FONTS = 'simya-fonts';
-const FILES = ['./', './index.html', './styles.css', './data.js', './evrenler.js', './art.js', './audio.js', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
+const VERSION = 'kumar-v1';
+const FONTS = 'kumar-fonts';
+const FILES = ['./', './index.html', './styles.css', './evrenler.js', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   // Sadece bu uygulamanın eski önbelleklerini sil (aynı sitedeki diğer uygulamalara dokunma)
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('simya-') && k !== VERSION && k !== FONTS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kumar-') && k !== VERSION && k !== FONTS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const req = e.request; if (req.method !== 'GET') return;
