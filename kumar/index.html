@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1410">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Evrenine göre kumar masası: zar, kart, çark ve yarış bahisleri. Sonucu DnD sohbetine yapıştır.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>Kumar Masası</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>Kumar Masası</span></div>
+  <button class="evbtn" data-act="evren" aria-label="Evren seç"><span id="evIc">⚔️</span><span id="evAd">Klasik fantastik</span><i>▾</i></button>
+  <div class="parakutu" id="paraKutu" hidden title="Masadaki paran">🪙 <b id="para">0</b> <small id="paraAd"></small></div>
+</header>
+<nav class="tabs" aria-label="Bölümler">
+  <button data-act="tab" data-t="masa"><span>🎲</span><span>Masa</span></button>
+  <button data-act="tab" data-t="gecmis"><span>📜</span><span>Geçmiş</span></button>
+  <button data-act="tab" data-t="ayar"><span>⚙</span><span>Ayarlar</span></button>
+</nav>
+<main id="view"></main>
+<div class="modal" id="modal" hidden><div class="mbox" id="mbox" role="dialog" aria-modal="true"></div></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<script src="evrenler.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
